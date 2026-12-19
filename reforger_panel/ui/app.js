@@ -95,7 +95,7 @@ async function api(name,...a){try{const r=await API[name](...a);return r||{ok:fa
 async function call(name,...a){const r=await api(name,...a);if(!r.ok){if(r.needs_person)showGate(r.error);else toast(r.error,{k:'bad'})}return r}
 
 /* ================= state ================= */
-const S={view:'overview',me:null,a2s:{},peak:0,live:[],hist:{},range:'live',qp:null,qpAt:0,phase:null,
+const S={view:'overview',me:null,a2s:{},peak:0,live:[],hist:{},range:'24',qp:null,qpAt:0,phase:null,
  players:[],playersAt:0,sel:new Set(),pq:'',pF:'all',pTab:'online',bans:null,sessions:[],
  lines:[],conF:'all',conQ:'',follow:true,paused:false,cmdHist:[],hi:0,sugI:0,consoleFile:'',
  mods:null,saved:null,info:{},scenario:'',savedScenario:'',presets:[],modTab:'installed',mq:'',mf:{st:'all',needs:'',by:'',deep:false,sort:'order',rev:false},wq:'',ws:null,
@@ -243,13 +243,13 @@ function vOverview(){const al=S.alerts.filter(a=>!S.dismissed.has(a.id));return 
   ${kpi('Memory','mem','ram','<span data-live="ramgb"></span> in use','',false,'k2')}
   ${kpi('Log problems','alert','cwarn',isMod()?'warnings · <span data-live="cerr"></span> errors since the panel opened':'Needs a Modder account')}
  </div>
- ${isMod()?`<section class="card conc"><div class="row between"><h2>Console</h2><button class="btn sm gh" data-a="go" data-v="console">Open console ${ic('right',14)}</button></div><div class="minicon" id="minicon">${S.lines.slice(-30).map(lineH).join('')||'<div class="dim" style="padding:0 16px">Waiting for the log…</div>'}</div></section>`:''}
  <div class="ovg"><section class="card chartc"><div class="row wrap g12 between"><div><h2>Players online</h2><div class="sub sm">Recorded by this panel while it's open</div></div>
    <div class="seg" role="group" aria-label="Time range">${[['live','Live'],['6','6 h'],['24','24 h'],['168','7 days']].map(([r,l])=>`<button class="${S.range===r?'on':''}" data-a="range" data-v="${r}" aria-pressed="${S.range===r}">${l}</button>`).join('')}</div></div>
    <div class="figs" style="margin-top:16px"><div><span>Now</span><b data-live="players"></b></div><div><span>Peak today</span><b data-live="peak"></b></div><div><span>Uptime</span><b data-live="uptime"></b></div></div>
    <div class="cwrap"><svg id="pchart" role="img" aria-label="Players online over time"></svg><div id="ctip" class="ctip" hidden></div></div></section>
   <section class="card attnc" id="attn">${attnHTML(al)}</section></div>
  <div class="ovg ovb">${isMod()?`<section class="card"><div class="row between"><h2>Files open</h2><button class="btn sm gh" data-a="go" data-v="files">Files ${ic('right',14)}</button></div><div style="margin-top:10px" id="lockl">${locksHTML()}</div></section>`:''}<section class="card"><div class="row between"><h2>Team activity</h2><button class="btn sm gh" data-a="go" data-v="audit">Audit log ${ic('right',14)}</button></div><ul class="plain feed" style="margin-top:12px" id="feed">${feedHTML()}</ul></section></div>
+ ${isMod()?`<section class="card conc"><div class="row between"><h2>Console</h2><button class="btn sm gh" data-a="go" data-v="console">Open console ${ic('right',14)}</button></div><div class="minicon" id="minicon">${S.lines.slice(-30).map(lineH).join('')||'<div class="dim" style="padding:0 16px">Waiting for the log…</div>'}</div></section>`:''}
 `}
 const attnHTML=al=>`<div class="row between"><h2>Needs attention</h2><span class="chip">${al.length}</span></div>${al.length?`<ul class="plain att" style="margin-top:12px">${al.map(a=>`<li><span class="ai ${a.k}">${ic(a.i,16)}</span><div class="grow"><b style="font-weight:600">${esc(a.t)}</b><div class="mut sm">${esc(a.s)}</div><div class="row g6" style="margin-top:8px">${a.b?`<button class="btn sm" data-a="${a.a}" data-v="${esc(a.v||'')}">${a.b}</button>`:''}<button class="btn sm gh" data-a="dismiss" data-v="${a.id}">Dismiss</button></div></div></li>`).join('')}</ul>`:`<div class="empty sm">${ic('check',22)}<div>All clear.</div></div>`}`;
 const locksHTML=()=>S.locks.length?S.locks.map(l=>`<div class="lockrow">${av(l.user,24)}<b style="font-weight:500">${esc(l.user)}</b><span class="mut mono grow" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(l.file.split('/').pop())}</span><span class="dim sm">${dur(Date.now()/1e3-l.since)}</span></div>`).join(''):'<div class="dim sm">Nobody else is editing a file.</div>';
