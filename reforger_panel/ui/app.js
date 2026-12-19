@@ -160,7 +160,7 @@ const LIVE={
  logfile:()=>S.consoleFile||'waiting for the log…',
 };
 function paint(force){
- $$('[data-live]').forEach(el=>{const f=LIVE[el.dataset.live];if(!f)return;const v=f();if(el.textContent!==v)el.textContent=v});
+ $$('[data-live]').forEach(el=>{const f=LIVE[el.dataset.live];if(!f)return;const v=f();if(el.textContent!==v){el.textContent=v;if(el.dataset.live==='srvname')el.title=v}});
  const al=$('[data-live=alerts]');if(al)al.hidden=al.textContent==='0';
  const sd=$('[data-live=sidedot]');if(sd)sd.innerHTML=`<span class="dot ${online()&&!S.phase?'pulse':''}" style="color:${S.phase?'var(--warn)':online()?'var(--ok)':'var(--bad)'};width:10px;height:10px"></span>`;
  const mbd=$('[data-live=modsbadge]');if(mbd){const n=S.mods?modDiff().length:0;mbd.hidden=!n;mbd.textContent=n}
