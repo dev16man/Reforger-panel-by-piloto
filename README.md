@@ -1,4 +1,4 @@
-# Reforger Panelito
+# Panelito
 
 <sub>by Piloto</sub>
 

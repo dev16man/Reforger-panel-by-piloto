@@ -1,4 +1,4 @@
-/* Reforger Panelito UI. Talks to the Python side through window.pywebview.api (see app.py). */
+/* Panelito UI. Talks to the Python side through window.pywebview.api (see app.py). */
 {
 /* ================= helpers ================= */
 const $=(s,r=document)=>r.querySelector(s);
@@ -111,7 +111,7 @@ const online=()=>!!(S.a2s&&S.a2s.name);
 const NAV=[['Server',[['overview','Overview','grid'],['console','Console','terminal',isMod],['players','Players','users'],['mods','Mods','package',isMod],['config','Server config','sliders',isMod],['files','Files','folder',isMod]]],['Team',[['team','Members & roles','shield',isOwner],['audit','Audit log','history']]]];
 const navItems=()=>NAV.flatMap(([,it])=>it).filter(x=>!x[3]||x[3]());
 function side(){
- $('#side').innerHTML=`<div class="brand"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2l12 7v14l-12 7-12-7V9z" fill="#ff8fa3"/><path d="M16 9v14M9 16h14" stroke="#1a0f1f" stroke-width="2.6" stroke-linecap="round"/><circle cx="16" cy="16" r="4.2" fill="none" stroke="#1a0f1f" stroke-width="2.4"/></svg><span class="bname"><b>Reforger Panelito</b><small>by Piloto</small></span></div>
+ $('#side').innerHTML=`<div class="brand"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2l12 7v14l-12 7-12-7V9z" fill="#ff8fa3"/><path d="M16 9v14M9 16h14" stroke="#1a0f1f" stroke-width="2.6" stroke-linecap="round"/><circle cx="16" cy="16" r="4.2" fill="none" stroke="#1a0f1f" stroke-width="2.4"/></svg><span class="bname"><b>Panelito</b><small>by Piloto</small></span></div>
  <div class="srv"><span data-live="sidedot"></span><span class="grow"><span class="nm" data-live="srvname"></span><span class="dim sm" data-live="sidesub"></span></span></div>
  ${NAV.map(([g,items])=>{const vis=items.filter(x=>!x[3]||x[3]());return vis.length?`<div class="grp">${g}</div>${vis.map(([v,l,i])=>`<button class="nav ${S.view===v?'on':''}" data-a="go" data-v="${v}">${ic(i)}<span>${l}</span>${v==='players'?'<span class="bd" data-live="players"></span>':v==='mods'?'<span class="bd hot" data-live="modsbadge" hidden></span>':''}</button>`).join('')}`:''}).join('')}
  <div class="sidefoot"><div class="grp" style="padding-top:0">Team here now</div><div id="pres"></div>
@@ -957,7 +957,7 @@ async function connect(){$('#gatebtn').disabled=true;const r=await api('connect'
  S.me=r;$('#gate').hidden=true;api('hide_qpanel');topbar();side();
  timers.forEach(clearInterval);timers=[every(5000,pollDash),every(5000,pollPlayers),every(2000,pollConsole),every(10000,pollPresence),every(10000,pollQp),setInterval(pollView,15000)];
  const h=location.hash.slice(1);go(VIEWS[h]?h:S.view);if(isOwner())liveTeam();if(isMod())loadMods(true);api('update_check').then(u=>{if(u.ok){S.upd=u;buildAlerts()}})}
-function boot(){API=window.pywebview?window.pywebview.api:window.DEMO_API;if(!API){$('#main').innerHTML='<div class="card empty">Open this through the Reforger Panelito app.</div>';return}api('ui_prefs').then(r=>{if(!r||!r.ok)return;const d=document.documentElement;['theme','density'].forEach(k=>{const v=r.prefs[k];if(v&&d.dataset[k]!==v){d.dataset[k]=v;try{localStorage.setItem('rp.'+k,v)}catch(e){}if(k==='theme')monTheme()}})});topbar();side();if(/[?&]loggedout\b/.test(location.search)){$('#main').innerHTML='';showGate('Logged out. Log in to qPanel in the qPanel window with the account you want to use, then click Connect.');return}connect()}
+function boot(){API=window.pywebview?window.pywebview.api:window.DEMO_API;if(!API){$('#main').innerHTML='<div class="card empty">Open this through the Panelito app.</div>';return}api('ui_prefs').then(r=>{if(!r||!r.ok)return;const d=document.documentElement;['theme','density'].forEach(k=>{const v=r.prefs[k];if(v&&d.dataset[k]!==v){d.dataset[k]=v;try{localStorage.setItem('rp.'+k,v)}catch(e){}if(k==='theme')monTheme()}})});topbar();side();if(/[?&]loggedout\b/.test(location.search)){$('#main').innerHTML='';showGate('Logged out. Log in to qPanel in the qPanel window with the account you want to use, then click Connect.');return}connect()}
 addEventListener('hashchange',()=>{const v=location.hash.slice(1);if(S.me&&VIEWS[v]&&v!==S.view)go(v)});
 if(window.pywebview&&window.pywebview.api)boot();else if(window.DEMO_API)boot();else window.addEventListener('pywebviewready',boot);
 }

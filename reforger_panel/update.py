@@ -58,9 +58,9 @@ def make_shortcut() -> str:
     """Desktop shortcut that starts the panel without a console window."""
     exe = shutil.which("reforger-panel") or sys.argv[0]
     desktop = pathlib.Path(os.environ.get("USERPROFILE", pathlib.Path.home())) / "Desktop"
-    lnk = desktop / "Reforger Panelito.lnk"
+    lnk = desktop / "Panelito.lnk"
     ps = ("$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:LNK);"
-          "$s.TargetPath=$env:EXE;$s.WindowStyle=7;$s.Description='Reforger Panelito by Piloto';$s.Save()")
+          "$s.TargetPath=$env:EXE;$s.WindowStyle=7;$s.Description='Panelito by Piloto';$s.Save()")
     env = dict(os.environ, LNK=str(lnk), EXE=str(exe))
     subprocess.run(["powershell", "-NoProfile", "-Command", ps], check=True, env=env,
                    creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)

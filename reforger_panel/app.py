@@ -782,7 +782,7 @@ def main():
     qp_win = webview.create_window("qPanel (log in here)", f"{settings.QP}/",  # NOT the service page: its live console never finishes loading
                                    width=1100, height=800, x=120, y=80, js_api=api._qp.bridge)
     api._qp.attach(qp_win)
-    api._win = webview.create_window(f"Reforger Panelito {__version__} · by Piloto", str(UI), js_api=api,
+    api._win = webview.create_window(f"Panelito {__version__} · by Piloto", str(UI), js_api=api,
                           width=1250, height=850, min_size=(900, 600), text_select=True)
     webview.start(private_mode=False, storage_path=str(settings.BROWSER_PROFILE), http_server=True)
 
