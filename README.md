@@ -1,4 +1,6 @@
-# Reforger Panel
+# Reforger Panelito
+
+<sub>by Piloto</sub>
 
 Desktop panel for our Arma Reforger server: status, restart, players (kick/ban), activity history,
 and for modders the files, live console and RCON. It uses **your own qPanel login**; nothing is
