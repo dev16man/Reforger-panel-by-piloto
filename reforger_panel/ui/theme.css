@@ -17,8 +17,7 @@ html[data-theme=light] .artd .bgimg,html[data-theme=paper] .artd .bgimg{opacity:
 /* Compact density: the default. Normal keeps the roomier sizes. */
 html[data-density=compact] body{font-size:14px;line-height:1.45}
 html[data-density=compact] main{padding:14px clamp(12px,2vw,22px) 70px;gap:12px}
-html[data-density=compact] .app{grid-template-columns:216px minmax(0,1fr)}
-@media(max-width:900px){html[data-density=compact] .app{grid-template-columns:minmax(0,1fr)}}
+@media(min-width:981px){html[data-density=compact] .app{grid-template-columns:216px minmax(0,1fr)}}
 html[data-density=compact] h1{font-size:clamp(20px,2vw,24px)}
 html[data-density=compact] .sub{margin-top:2px;font-size:13px}
 html[data-density=compact] .ph{gap:8px 12px}
@@ -85,7 +84,7 @@ html[data-density=compact] .hero .addr{gap:6px 12px}
 html[data-density=compact] .addrb{padding:3px 9px;gap:7px}
 html[data-density=compact] .topo{height:220%;opacity:.14}
 html[data-density=compact] .power{flex:none}
-@media(max-width:900px){html[data-density=compact] .hero{flex-wrap:wrap}}
+@media(max-width:1100px){html[data-density=compact] .hero{flex-wrap:wrap}}
 html[data-density=compact] .kpis{grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
 html[data-density=compact] .kpi,html[data-density=compact] .kpi:nth-child(-n+2){grid-column:span 1}
 @media(max-width:1100px){html[data-density=compact] .kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
