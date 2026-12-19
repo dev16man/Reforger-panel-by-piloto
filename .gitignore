@@ -1,0 +1,16 @@
+# local only
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+build/
+dist/
+.claude/
+
+# Notes and test scripts stay on this PC: they describe our server's weak spots and
+# hold test results (names, IPs). The public repo only gets the app.
+docs/
+tools/
+
+# Design mockups and old UI copies stay local.
+design/

@@ -1,0 +1,963 @@
+/* Reforger Panel UI. Talks to the Python side through window.pywebview.api (see app.py). */
+{
+/* ================= helpers ================= */
+const $=(s,r=document)=>r.querySelector(s);
+const $$=(s,r=document)=>[...r.querySelectorAll(s)];
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad=n=>String(n).padStart(2,'0');
+const clk=(d=new Date())=>`${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+const hm=(d=new Date())=>`${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const dur=s=>{s=Math.max(0,Math.round(s));const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return d?`${d}d ${h}h`:h?`${h}h ${pad(m)}m`:m?`${m}m`:`${s}s`};
+const size=b=>!b?'—':b>=1e9?(b/1e9).toFixed(1)+' GB':b>=1e6?Math.round(b/1e6)+' MB':Math.max(1,Math.round(b/1e3))+' KB';
+const num=n=>n>=1e6?(n/1e6).toFixed(1)+'M':n>=1e3?(n/1e3).toFixed(n>=1e4?0:1)+'k':String(n||0);
+const sid=u=>u?u.slice(0,8)+'…'+u.slice(-4):'—';
+const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const DAY=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+const dshort=d=>`${d.getDate()} ${MON[d.getMonth()]}`;
+const ago=iso=>{const t=Date.parse(iso);if(!t)return '';const s=(Date.now()-t)/1e3;return s<90?'just now':s<3600?Math.round(s/60)+' min ago':s<86400?Math.round(s/3600)+' h ago':s<86400*45?Math.round(s/86400)+' days ago':dshort(new Date(t))};
+const dayOf=iso=>{const d=new Date(iso);if(isNaN(d))return 'Earlier';const t=new Date();const y=new Date(Date.now()-864e5);return d.toDateString()===t.toDateString()?'Today':d.toDateString()===y.toDateString()?'Yesterday':dshort(d)};
+const AVC=['#ff8fa3','#b9a3d4','#79e2c0','#ffc46b','#9cc8ff','#f2a6ff','#ffb38a'];
+const av=(n,s=30)=>{n=n||'?';const c=AVC[[...n].reduce((a,ch)=>a+ch.charCodeAt(0),0)%AVC.length];return `<span class="av" style="--c:${c};width:${s}px;height:${s}px;font-size:${Math.round(s*.4)}px" aria-hidden="true">${esc((n.replace(/[^A-Za-z]/g,'').slice(0,2)||'?').toUpperCase())}</span>`};
+const UUIDRE=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const debounce=(f,ms)=>{let t;return(...a)=>{clearTimeout(t);t=setTimeout(()=>f(...a),ms)}};
+const copyText=v=>{try{navigator.clipboard.writeText(v).catch(()=>{})}catch(e){}};
+
+const I={
+grid:'<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
+terminal:'<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 9l3 3-3 3M12 15h5"/>',
+users:'<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/>',
+package:'<path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3.3 7.5L12 12l8.7-4.5M12 22V12M7.5 5.5l9 5"/>',
+sliders:'<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
+folder:'<path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9L9.6 3.9A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z"/>',
+clock:'<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+shield:'<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+history:'<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5M12 7v5l4 2"/>',
+search:'<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>',
+bell:'<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+restart:'<path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M21 3v5h-5M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M8 16H3v5"/>',
+stop:'<rect x="5" y="5" width="14" height="14" rx="2"/>',
+play:'<path d="M7 4l13 8-13 8z"/>',
+pause:'<path d="M8 4v16M16 4v16"/>',
+copy:'<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+down:'<path d="M6 9l6 6 6-6"/>',up:'<path d="M18 15l-6-6-6 6"/>',right:'<path d="M9 18l6-6-6-6"/>',
+x:'<path d="M18 6L6 18M6 6l12 12"/>',check:'<path d="M20 6L9 17l-5-5"/>',
+alert:'<path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',
+info:'<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>',
+expand:'<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>',left:'<path d="M15 18l-6-6 6-6"/>',sortdown:'<path d="M7 4v16M3 16l4 4 4-4M14 6h7M14 12h5M14 18h3"/>',sortup:'<path d="M7 20V4M3 8l4-4 4 4M14 6h3M14 12h5M14 18h7"/>',palette:'<circle cx="12" cy="12" r="9"/><circle cx="8" cy="10" r="1.3"/><circle cx="12" cy="7.5" r="1.3"/><circle cx="16" cy="10" r="1.3"/><path d="M12 21a2.5 2.5 0 0 1 0-5h2a3 3 0 0 0 3-3"/>',edit:'<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/>',upload:'<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/>',
+download:'<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>',
+lock:'<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+grip:'<circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/>',
+more:'<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
+ext:'<path d="M15 3h6v6M10 14L21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+plus:'<path d="M12 5v14M5 12h14"/>',
+trash:'<path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+star:'<path d="M12 2l3.1 6.3 6.9 1-5 4.9 1.2 6.8-6.2-3.2-6.2 3.2L7 14.2 2 9.3l6.9-1z"/>',
+msg:'<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+ban:'<circle cx="12" cy="12" r="10"/><path d="M4.9 4.9l14.2 14.2"/>',
+kick:'<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
+menu:'<path d="M4 6h16M4 12h16M4 18h16"/>',
+userplus:'<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/>',
+file:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>',
+cpu:'<rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M19 9h3M19 15h3M2 9h3M2 15h3"/>',
+zap:'<path d="M13 2L3 14h9l-1 8 10-12h-9z"/>',
+mem:'<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10v4M10 10v4M14 10v4M18 10v4"/>',
+net:'<path d="M12 20h.01M2 8.8a15 15 0 0 1 20 0M5 12.9a10 10 0 0 1 14 0M8.5 16.4a5 5 0 0 1 7 0"/>',
+server:'<rect x="2" y="3" width="20" height="8" rx="2"/><rect x="2" y="13" width="20" height="8" rx="2"/><path d="M6 7h.01M6 17h.01"/>',
+eye:'<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+undo:'<path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-15-6.7L3 13"/>',
+layers:'<path d="M12 2L2 7l10 5 10-5z"/><path d="M2 17l10 5 10-5M2 12l10 5 10-5"/>',
+globe:'<circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 4 10 15 15 0 0 1-4 10 15 15 0 0 1-4-10 15 15 0 0 1 4-10z"/>',
+key:'<circle cx="7.5" cy="15.5" r="5.5"/><path d="M21 2l-9.6 9.6M15.5 7.5l3 3L22 7l-3-3"/>',
+map:'<path d="M1 6v16l7-4 8 4 7-4V2l-7 4-8-4-7 4z"/><path d="M8 2v16M16 6v16"/>',
+skull:'<circle cx="9" cy="12" r="1.2"/><circle cx="15" cy="12" r="1.2"/><path d="M8 20v2h8v-2M12.5 17l-.5-1.5-.5 1.5"/><path d="M16 20a2 2 0 0 0 1.6-.8A8 8 0 1 0 6.4 19.2 2 2 0 0 0 8 20"/>',
+crosshair:'<circle cx="12" cy="12" r="9"/><path d="M22 12h-4M6 12H2M12 6V2M12 22v-4"/>',
+heli:'<path d="M3 5h18M12 5v3"/><path d="M6 12a4 4 0 0 1 4-4h5a5 5 0 0 1 0 10h-5a4 4 0 0 1-4-4z"/><path d="M6 12H2M9 18l-1 3M16 18l1 3M7 21h11"/>',
+moon:'<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"/>',
+radio:'<circle cx="12" cy="12" r="2"/><path d="M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4M19.1 4.9a10 10 0 0 1 0 14.2M4.9 19.1a10 10 0 0 1 0-14.2"/>',
+cloud:'<path d="M17.5 19H9a7 7 0 1 1 6.7-9h1.8a4.5 4.5 0 1 1 0 9z"/>',
+car:'<path d="M5 17h14v-5l-2-5H7l-2 5z"/><circle cx="8" cy="17" r="2"/><circle cx="16" cy="17" r="2"/><path d="M5 12h14"/>',
+cross:'<path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z"/>',
+box:'<path d="M3 7l9-4 9 4-9 4z"/><path d="M3 7v10l9 4 9-4V7M12 11v10"/>',
+tools:'<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9z"/>',
+eyeoff:'<path d="M17.9 17.9A10 10 0 0 1 12 20c-6.5 0-10-8-10-8a18 18 0 0 1 5.1-5.9M9.9 4.2A9 9 0 0 1 12 4c6.5 0 10 8 10 8a18 18 0 0 1-2.2 3.2M1 1l22 22"/><path d="M14.1 14.1a3 3 0 1 1-4.2-4.2"/>',
+pin:'<path d="M12 17v5M9 3h6l-1 7 3 3H7l3-3z"/>',
+sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+logout:'<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
+};
+const ic=(n,s=18,c='')=>`<svg class="i ${c}" width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true">${I[n]||''}</svg>`;
+const GLYPHS=['shield','tools','key','box','skull','crosshair','heli','sun','moon','radio','cloud','car','cross','layers'];
+const modCol=id=>{const h=[...(id||'x')].reduce((a,c)=>a*31+c.charCodeAt(0)>>>0,7);const c=AVC[h%AVC.length];return [c,'#2a1530',GLYPHS[h%GLYPHS.length]]};
+const thumb=(m,s=42,r=10)=>{const[a,b,g]=modCol(m.id||m.modId);return `<span class="thumb" style="width:${s}px;height:${s}px;border-radius:${r}px;--a:${a};--b:${b}">${ic(g,Math.round(s*.45))}${m.thumb?`<img src="${esc(m.thumb)}" alt="" loading="lazy" onerror="this.remove()">`:''}</span>`};
+
+/* ================= api ================= */
+let API=null;
+async function api(name,...a){try{const r=await API[name](...a);return r||{ok:false,error:'No answer'}}catch(e){return{ok:false,error:String(e&&e.message||e)}}}
+async function call(name,...a){const r=await api(name,...a);if(!r.ok){if(r.needs_person)showGate(r.error);else toast(r.error,{k:'bad'})}return r}
+
+/* ================= state ================= */
+const S={view:'overview',me:null,a2s:{},peak:0,live:[],hist:{},range:'live',qp:null,qpAt:0,phase:null,
+ players:[],playersAt:0,sel:new Set(),pq:'',pF:'all',pTab:'online',bans:null,sessions:[],
+ lines:[],conF:'all',conQ:'',follow:true,paused:false,cmdHist:[],hi:0,sugI:0,consoleFile:'',
+ mods:null,saved:null,info:{},scenario:'',savedScenario:'',presets:[],modTab:'installed',mq:'',mf:{st:'all',needs:'',by:'',deep:false,sort:'order',rev:false},wq:'',ws:null,
+ cfg:null,cfgVals:null,cfgMode:'form',json:null,
+ fsPath:'',fsRows:null,fsOpen:null,fsText:'',
+ team:null,tTab:'members',audit:null,aF:'all',aq:'',
+ presence:[],susp:{},locks:[],alerts:[],upd:null,dismissed:new Set(),busy:{}};
+const isMod=()=>S.me&&S.me.role==='modder';
+const isOwner=()=>S.me&&S.me.is_owner&&isMod();
+const online=()=>!!(S.a2s&&S.a2s.name);
+
+/* ================= shell ================= */
+const NAV=[['Server',[['overview','Overview','grid'],['console','Console','terminal',isMod],['players','Players','users'],['mods','Mods','package',isMod],['config','Server config','sliders',isMod],['files','Files','folder',isMod]]],['Team',[['team','Members & roles','shield',isOwner],['audit','Audit log','history']]]];
+const navItems=()=>NAV.flatMap(([,it])=>it).filter(x=>!x[3]||x[3]());
+function side(){
+ $('#side').innerHTML=`<div class="brand"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2l12 7v14l-12 7-12-7V9z" fill="#ff8fa3"/><path d="M16 9v14M9 16h14" stroke="#1a0f1f" stroke-width="2.6" stroke-linecap="round"/><circle cx="16" cy="16" r="4.2" fill="none" stroke="#1a0f1f" stroke-width="2.4"/></svg><b>Reforger Panel</b></div>
+ <div class="srv"><span data-live="sidedot"></span><span class="grow"><span class="nm" data-live="srvname"></span><span class="dim sm" data-live="sidesub"></span></span></div>
+ ${NAV.map(([g,items])=>{const vis=items.filter(x=>!x[3]||x[3]());return vis.length?`<div class="grp">${g}</div>${vis.map(([v,l,i])=>`<button class="nav ${S.view===v?'on':''}" data-a="go" data-v="${v}">${ic(i)}<span>${l}</span>${v==='players'?'<span class="bd" data-live="players"></span>':v==='mods'?'<span class="bd hot" data-live="modsbadge" hidden></span>':''}</button>`).join('')}`:''}).join('')}
+ <div class="sidefoot"><div class="grp" style="padding-top:0">Team here now</div><div id="pres"></div>
+  <div class="note" id="vnote"></div></div>`;
+ paintPresence();
+}
+function paintPresence(){const el=$('#pres');if(!el)return;const me=S.me?[{user:S.me.user,page:'you'}]:[];const list=me.concat(S.presence);
+ el.innerHTML=list.map(p=>`<div class="pres">${av(p.user,26)}${esc(p.user)}<span class="dim sm">· ${esc(lockOf(p.user)||p.page)}</span><span class="st" style="background:var(--ok)"></span></div>`).join('')||'<div class="dim sm" style="padding:0 8px">Only you.</div>';
+ const vn=$('#vnote');if(vn&&S.me)vn.textContent=`v${S.me.version} · ${S.me.role==='modder'?'Modder':'Admin'}${S.me.is_owner?' · owner':''}`}
+const lockOf=u=>{const l=S.locks.find(x=>(x.user||'').toLowerCase()===(u||'').toLowerCase());return l?'editing '+l.file.split('/').pop():''};
+function topbar(){
+ $('.hamb').innerHTML=ic('menu',20);$('.search').insertAdjacentHTML('afterbegin',ic('search',17));
+ $('#bell').innerHTML=ic('bell',19)+`<span class="cnt" data-live="alerts" hidden></span>`;
+ const m=S.me||{user:'…'};$('#mebtn').innerHTML=av(m.user,34)+`<div><b>${esc(m.user)}</b><span>${m.is_owner?'Owner':m.role==='modder'?'Modder':m.role?'Admin':''}</span></div>`;
+}
+function go(v){if(!VIEWS[v]||!navItems().find(x=>x[0]===v))v='overview';if(S.view==='files'&&v!=='files')saveVS();
+ S.view=v;$('#app').classList.remove('open');closePop();closeDrawer();render();try{history.replaceState(null,'','#'+v)}catch(e){}window.scrollTo(0,0);load(v)}
+function keep(fn){const a=document.activeElement;if(a&&a.tagName==='SELECT'&&$('#main').contains(a))return false;const id=a&&a.id,st=a&&a.selectionStart,en=a&&a.selectionEnd,y=scrollY;fn();if(id){const n=document.getElementById(id);if(n&&n!==document.activeElement){n.focus();try{n.setSelectionRange(st,en)}catch(e){}}}scrollTo(0,y);return true}
+function render(){$('#main').innerHTML=VIEWS[S.view]();$$('.nav').forEach(b=>b.classList.toggle('on',b.dataset.v===S.view));after();paint(true)}
+function after(){
+ if(S.view==='overview'){const sv=$('#pchart');if(sv){chartRO.observe(sv);drawChart();sv.onmousemove=hover;sv.onmouseleave=()=>{S.hov=null;$('#hov')?.setAttribute('style','display:none');const t=$('#ctip');if(t)t.hidden=true}}}
+ if(S.view==='console'){const l=$('#log');if(l)l.scrollTop=l.scrollHeight}
+ if(S.view==='files')mountEd();
+}
+/* load what a page needs when it's opened */
+function load(v){
+ if(v==='overview'){if(!S.qp)qpStatus();if(isMod()&&!S.audit)loadAudit(false);loadHist()}
+ if(v==='players'){if(S.pTab==='bans')loadBans();if(S.pTab==='recent')loadSessions()}
+ if(v==='mods'&&!S.mods)loadMods();
+ if(v==='config'){if(!S.cfg)loadCfg();if(!S.mods)loadMods(true)}
+ if(v==='files'&&!FX.rows)cd(FX.path);
+ if(v==='team')loadTeam();
+ if(v==='audit')loadAudit(true);
+}
+
+/* ================= live painting ================= */
+const LIVE={
+ players:()=>online()?String(S.a2s.players):'—',maxp:()=>String(S.a2s.max_players||'—'),peak:()=>String(S.peak),srvname:()=>S.a2s.name||(S.cfgVals&&S.cfgVals['game.name'])||'Arma Reforger server',
+ sidesub:()=>S.phase?S.phase.label+'…':online()?`Online · ${S.a2s.players}/${S.a2s.max_players} players`:'Not answering',
+ cpu:()=>S.qp&&S.qp.cpu!==''?Math.round(+S.qp.cpu)+'%':'—',ram:()=>S.qp&&S.qp.memory_percent!==''?Math.round(+S.qp.memory_percent)+'%':'—',
+ ramgb:()=>S.qp&&S.qp.memory_bytes?size(+S.qp.memory_bytes):'',qpAt:()=>S.qpAt?'live · '+Math.max(0,Math.round((Date.now()-S.qpAt)/1e3))+' s ago':'loading…',
+ uptime:()=>{const t=S.qp&&Date.parse(S.qp.started);return online()&&t?dur((Date.now()-t)/1e3):'—'},
+ alerts:()=>String(S.alerts.filter(a=>!S.dismissed.has(a.id)).length),
+ cwarn:()=>String(S.lines.filter(l=>l.k==='warn').length),cerr:()=>String(S.lines.filter(l=>l.k==='err').length),
+ 'cnt-all':()=>String(S.lines.length),'cnt-warn':()=>String(S.lines.filter(l=>l.k==='warn'||l.k==='err').length),'cnt-join':()=>String(S.lines.filter(l=>l.k==='join').length),'cnt-rcon':()=>String(S.lines.filter(l=>l.k==='rcon'||l.k==='cmd').length),
+ logfile:()=>S.consoleFile||'waiting for the log…',
+};
+function paint(force){
+ $$('[data-live]').forEach(el=>{const f=LIVE[el.dataset.live];if(!f)return;const v=f();if(el.textContent!==v)el.textContent=v});
+ const al=$('[data-live=alerts]');if(al)al.hidden=al.textContent==='0';
+ const sd=$('[data-live=sidedot]');if(sd)sd.innerHTML=`<span class="dot ${online()&&!S.phase?'pulse':''}" style="color:${S.phase?'var(--warn)':online()?'var(--ok)':'var(--bad)'};width:10px;height:10px"></span>`;
+ const mbd=$('[data-live=modsbadge]');if(mbd){const n=S.mods?modDiff().length:0;mbd.hidden=!n;mbd.textContent=n}
+ $$('[data-spark]').forEach(s=>{const v=S.live.map(p=>p[1]??0);s.innerHTML=v.length>1?spark(v):''});
+ $$('[data-status]').forEach(e=>e.innerHTML=pill());
+ const hc=$('#herochips');if(hc){const h=(S.a2s.map?`<span class="chip">${ic('map',13)}${esc(S.a2s.map)}</span>`:'')+(S.a2s.version?`<span class="chip">Game ${esc(S.a2s.version)}</span>`:'');if(hc.dataset.k!==h){hc.dataset.k=h;hc.innerHTML=h}}
+ const pw=$('#power');if(pw&&(force||pw.dataset.k!==powerKey())){pw.dataset.k=powerKey();pw.innerHTML=power()}
+ $('#livechip').innerHTML=online()?`<span class="dot pulse" style="color:var(--ok)"></span>Live`:`<span class="dot" style="color:var(--bad)"></span>No answer`;
+ $('#livechip').className='chip '+(online()?'ok':'bad');
+}
+function pill(){if(S.phase)return `<span class="chip warn">${ic('restart',13,'spin')}${esc(S.phase.label)}…</span>`;
+ return online()?`<span class="chip ok"><span class="dot pulse"></span>Online${S.qp&&Date.parse(S.qp.started)?' · up '+dur((Date.now()-Date.parse(S.qp.started))/1e3):''}</span>`:`<span class="chip bad"><span class="dot"></span>Not answering</span>`}
+const spark=a=>{const mn=Math.min(...a),mx=Math.max(...a),r=mx-mn||1,w=120,h=42;const p=a.map((v,i)=>`${(i*w/(a.length-1)).toFixed(1)},${(h-3-(v-mn)/r*(h-10)).toFixed(1)}`).join(' ');return `<polygon points="0,${h} ${p} ${w},${h}" fill="currentColor" opacity=".13"/><polyline points="${p}" fill="none" stroke="currentColor" stroke-width="1.7" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>`};
+
+/* ================= polling ================= */
+function every(ms,f){f();return setInterval(f,ms)}
+async function pollDash(){if(S.busy.dash)return;S.busy.dash=1;const r=await api('dashboard');S.busy.dash=0;if(!r.ok)return;
+ S.a2s=r.a2s||{};S.peak=r.peak;S.live.push([Date.now()/1e3,online()?S.a2s.players:null]);if(S.live.length>180)S.live.shift();
+ phaseTick();paint();if(S.view==='overview'&&S.range==='live')drawChart()}
+async function pollPlayers(){if(S.busy.pl||!S.me)return;S.busy.pl=1;const r=await api('players');S.busy.pl=0;
+ if(!r.ok){if(r.needs_person)showGate(r.error);return}S.players=r.rows;S.playersAt=Date.now();for(const id of [...S.sel])if(!S.players.find(p=>p.id===id))S.sel.delete(id);
+ if(S.view==='players'&&S.pTab==='online'){const b=$('#pbody');if(b)b.innerHTML=pRows();const bk=$('#bulk');if(bk)bk.innerHTML=bulk()}buildAlerts();paint()}
+async function pollConsole(){if(!isMod()||S.busy.con||!['console','overview'].includes(S.view))return;S.busy.con=1;const r=await api('console_tail');S.busy.con=0;if(!r.ok)return;
+ if(r.reset){S.lines=[];S.consoleFile=r.file}if(r.text)addText(r.text);paint()}
+async function pollPresence(){if(!isMod())return;const[p,l]=await Promise.all([api('presence',S.view),api('locks')]);if(p.ok)S.presence=p.rows;if(l.ok)S.locks=l.rows.filter(x=>(x.user||'').toLowerCase()!==S.me.user.toLowerCase());paintPresence();buildAlerts();paint()}
+setInterval(()=>{paint();if(S.view==='players'&&S.pTab==='online')$$('[data-sess]').forEach(td=>{const p=S.players.find(x=>x.id===td.dataset.sess);if(p)td.textContent=dur(p.session+(Date.now()-S.playersAt)/1e3)})},1000);
+
+/* restart / stop / start: follow the server through the public status */
+function phaseTick(){const p=S.phase;if(!p)return;const up=online();const el=(Date.now()-p.t0)/1e3;
+ if(!up)p.down=true;
+ if(p.kind==='stop'&&p.down){S.phase=null;toast('Server stopped.');return}
+ if(p.kind!=='stop'&&p.down&&up){S.phase=null;toast('Server is back online.');S.qp=null;qpStatus();return}
+ if(p.kind==='start'&&up&&el>20){S.phase=null;toast('Server is online.');return}
+ p.label=p.kind==='stop'?'Stopping':!p.down?(p.kind==='start'?'Starting':'Restarting'):'Starting up';
+ if(el>900){S.phase=null;toast('The server took longer than 15 minutes. Check the console or qPanel.',{k:'bad'})}}
+const powerKey=()=>(S.phase?S.phase.kind+(S.phase.down?1:0):online()?'up':'down')+(S.me&&S.me.can_control?'c':'');
+function power(){
+ if(!S.me||!S.me.can_control)return `<div class="pmeta mut">Your qPanel account can't start or stop the server.</div>`;
+ if(S.phase){const steps=S.phase.kind==='stop'?[['Sent to qPanel',1],['Server stopping',S.phase.down?1:0]]:[['Sent to qPanel',1],[S.phase.kind==='start'?'Server starting':'Server stopping',S.phase.down||S.phase.kind==='start'?1:0],['Loading the world',0]];
+  const cur=steps.findIndex(s=>!s[1]);return `<div class="pbox"><b>${esc(S.phase.label)} the server</b><div class="steps">${steps.map((s,i)=>`<div class="${s[1]?'done':i===cur?'cur':''}">${s[1]?ic('check',16):i===cur?ic('restart',16,'spin'):ic('clock',16)}${s[0]}</div>`).join('')}</div><div class="dim sm">Followed live through the public server status.</div></div>`}
+ return online()?`<button class="btn pri lg" data-a="restartDlg">${ic('restart')}Restart</button><button class="btn dan lg" data-a="stopDlg">${ic('stop')}Stop</button>`:`<button class="btn pri lg" data-a="startSrv">${ic('play')}Start</button><button class="btn lg" data-a="restartDlg">${ic('restart')}Restart</button><div class="pmeta mut">Not answering: it may be stopped, starting or stuck.</div>`}
+async function srvCmd(what){const r=await call('server_command',what);if(r.ok){S.phase={kind:what,t0:Date.now(),down:false,label:what==='stop'?'Stopping':what==='start'?'Starting':'Restarting'};paint(true);toast(r.message)}}
+async function qpStatus(quiet){if(S.busy.qp)return;S.busy.qp=1;const r=quiet?await api('qpanel_status'):await call('qpanel_status');S.busy.qp=0;if(r.ok){S.qp=r;S.qpAt=Date.now();paint()}else if(r.needs_person)showGate(r.error)}
+async function pollQp(){if(!S.me||document.hidden)return;qpStatus(true)}
+
+/* live refresh of whatever page is open; drafts and typing are never overwritten */
+const modsNorm=r=>r.mods.map(m=>({modId:m.modId,name:m.name||(r.info[m.modId]||{}).name||m.modId,version:m.version||'',on:m.on}));
+async function liveMods(){const r=await api('mods_state',false);if(!r.ok||!S.saved)return;Object.assign(S.info,r.info);const saved=modsNorm(r);
+ const changed=JSON.stringify(saved)!==JSON.stringify(S.saved)||r.scenario!==S.savedScenario,pch=JSON.stringify(r.presets||[])!==JSON.stringify(S.presets);if(!changed&&!pch)return;
+ const clean=JSON.stringify(S.mods)===JSON.stringify(S.saved)&&S.scenario===S.savedScenario;S.presets=r.presets||[];
+ if(changed){S.saved=saved;S.savedScenario=r.scenario;if(clean){S.mods=saved.map(m=>({...m}));S.scenario=r.scenario}else toast('Someone else changed the mods. Your draft is kept and now compared with their list.',{k:'info'})}
+ if(S.view==='mods'){const t=$('.tabs');if(t)keep(()=>{t.outerHTML=t.outerHTML.replace(/(Presets<span class="n">)\d+/,'$1'+S.presets.length)})}refreshMods()}
+async function liveCfg(){if(S.cfgMode!=='form'||!S.cfg)return;const r=await api('config_form');if(!r.ok)return;if(JSON.stringify([r.values,r.admins])===JSON.stringify([S.cfg.values,S.cfg.admins]))return;
+ const dirty=cfgKeys().length;S.cfg=r;if(!dirty){S.cfgVals=JSON.parse(JSON.stringify(r.values));if(S.view==='config')keep(render)}else{toast('Someone else saved the config. Your unsaved changes are kept.',{k:'info'});if(S.view==='config')cfgMark()}}
+async function liveTeam(){const r=await api('owner_overview');if(!r.ok)return;const k=JSON.stringify([r.users,r.other_admin_ids,r.rcon_in_sync]);if(k===S.teamK&&S.team&&JSON.stringify([S.team.users,S.team.other_admin_ids,S.team.rcon_in_sync])===k)return;S.teamK=k;S.team=r;buildAlerts();if(S.view==='team'&&!$('#modal').innerHTML)keep(render)}
+let tick=0;
+async function pollView(){if(!S.me||document.hidden||S.busy.view)return;S.busy.view=1;tick++;const v=S.view;
+ try{if(v==='overview'){await loadAudit(false,true);if(isMod()&&tick%2===0)await liveMods()}
+ else if(v==='players'){if(S.pTab==='bans')await loadBans(true);else if(S.pTab==='recent')await loadSessions()}
+ else if(v==='mods')await liveMods();
+ else if(v==='config'){await liveCfg();if(tick%2===0)await liveMods()}
+ else if(v==='files')await liveFiles();
+ else if(v==='team')await liveTeam();
+ else if(v==='audit'&&tick%2===0)await loadAudit(true,true);
+ if(isOwner()&&v!=='team'&&tick%6===0)await liveTeam()}finally{S.busy.view=0}}
+
+/* ================= OVERVIEW ================= */
+const TOPO=(()=>{let o='';const ring=(cx,cy,k0,k1,sx,ph)=>{for(let k=k0;k<=k1;k++){const r=k*19;let d='';for(let a=0;a<=72;a++){const t=a/72*Math.PI*2;const rr=r*(1+.16*Math.sin(3*t+k*.5+ph)+.07*Math.sin(7*t-k*.3));d+=(a?'L':'M')+(cx+Math.cos(t)*rr*sx).toFixed(1)+' '+(cy+Math.sin(t)*rr).toFixed(1)}o+=`<path d="${d}Z"/>`}};ring(470,150,1,12,1.45,0);ring(170,330,1,6,1.2,2);return o})();
+const kpi=(l,i,live,sub,unit='',sp=false,c='')=>`<div class="card kpi ${c}"><div class="kl">${ic(i,16)}${l}</div><div class="kv"><span data-live="${live}"></span>${unit}</div><div class="ks">${sub}</div>${sp?`<svg class="spark" data-spark="1" viewBox="0 0 120 42" preserveAspectRatio="none" aria-hidden="true"></svg>`:'<div style="height:18px"></div>'}</div>`;
+function vOverview(){const al=S.alerts.filter(a=>!S.dismissed.has(a.id));return `
+ <section class="hero" aria-label="Server status"><svg class="topo" viewBox="0 0 700 420" aria-hidden="true">${TOPO}</svg>
+  <div class="hero-in"><div class="row wrap g8"><span data-status></span><span class="row wrap g8" id="herochips"></span></div>
+   <h1 class="hname" data-live="srvname"></h1>
+   <div class="addr"><button class="addrb" data-a="copy" data-v="74.63.225.58:2000" aria-label="Copy server address">${ic('server',16)}<span class="mono">74.63.225.58:2000</span>${ic('copy',14)}</button><span class="mut sm">Query 2001 · RCON 19989 · SFTP 8822</span></div></div>
+  <div class="power" id="power"></div></section>
+ <div class="kpis">
+  ${kpi('Players','users','players',`of <span data-live="maxp"></span> · peak <span data-live="peak"></span> today`,'',true)}
+  ${kpi('Uptime','clock','uptime','Since the last start','',false,'k2')}
+  ${kpi('CPU','cpu','cpu','Server process · <span data-live="qpAt"></span>')}
+  ${kpi('Memory','mem','ram','<span data-live="ramgb"></span> in use','',false,'k2')}
+  ${kpi('Log problems','alert','cwarn',isMod()?'warnings · <span data-live="cerr"></span> errors since the panel opened':'Needs a Modder account')}
+ </div>
+ ${isMod()?`<section class="card conc"><div class="row between"><h2>Console</h2><button class="btn sm gh" data-a="go" data-v="console">Open console ${ic('right',14)}</button></div><div class="minicon" id="minicon">${S.lines.slice(-30).map(lineH).join('')||'<div class="dim" style="padding:0 16px">Waiting for the log…</div>'}</div></section>`:''}
+ <div class="ovg"><section class="card chartc"><div class="row wrap g12 between"><div><h2>Players online</h2><div class="sub sm">Recorded by this panel while it's open</div></div>
+   <div class="seg" role="group" aria-label="Time range">${[['live','Live'],['6','6 h'],['24','24 h'],['168','7 days']].map(([r,l])=>`<button class="${S.range===r?'on':''}" data-a="range" data-v="${r}" aria-pressed="${S.range===r}">${l}</button>`).join('')}</div></div>
+   <div class="figs" style="margin-top:16px"><div><span>Now</span><b data-live="players"></b></div><div><span>Peak today</span><b data-live="peak"></b></div><div><span>Uptime</span><b data-live="uptime"></b></div></div>
+   <div class="cwrap"><svg id="pchart" role="img" aria-label="Players online over time"></svg><div id="ctip" class="ctip" hidden></div></div></section>
+  <section class="card attnc" id="attn">${attnHTML(al)}</section></div>
+ <div class="ovg ovb">${isMod()?`<section class="card"><div class="row between"><h2>Files open</h2><button class="btn sm gh" data-a="go" data-v="files">Files ${ic('right',14)}</button></div><div style="margin-top:10px" id="lockl">${locksHTML()}</div></section>`:''}<section class="card"><div class="row between"><h2>Team activity</h2><button class="btn sm gh" data-a="go" data-v="audit">Audit log ${ic('right',14)}</button></div><ul class="plain feed" style="margin-top:12px" id="feed">${feedHTML()}</ul></section></div>
+`}
+const attnHTML=al=>`<div class="row between"><h2>Needs attention</h2><span class="chip">${al.length}</span></div>${al.length?`<ul class="plain att" style="margin-top:12px">${al.map(a=>`<li><span class="ai ${a.k}">${ic(a.i,16)}</span><div class="grow"><b style="font-weight:600">${esc(a.t)}</b><div class="mut sm">${esc(a.s)}</div><div class="row g6" style="margin-top:8px">${a.b?`<button class="btn sm" data-a="${a.a}" data-v="${esc(a.v||'')}">${a.b}</button>`:''}<button class="btn sm gh" data-a="dismiss" data-v="${a.id}">Dismiss</button></div></div></li>`).join('')}</ul>`:`<div class="empty sm">${ic('check',22)}<div>All clear.</div></div>`}`;
+const locksHTML=()=>S.locks.length?S.locks.map(l=>`<div class="lockrow">${av(l.user,24)}<b style="font-weight:500">${esc(l.user)}</b><span class="mut mono grow" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(l.file.split('/').pop())}</span><span class="dim sm">${dur(Date.now()/1e3-l.since)}</span></div>`).join(''):'<div class="dim sm">Nobody else is editing a file.</div>';
+const feedHTML=()=>!S.audit?'<li class="dim">Loading…</li>':S.audit.slice(0,7).map(a=>`<li><span class="tm">${esc(timeOf(a.time))}</span>${av(a.user,26)}<div><b style="font-weight:600">${esc(a.user)}</b> <span class="mut">${esc(actText(a))}</span></div></li>`).join('')||'<li class="dim">Nothing yet.</li>';
+function buildAlerts(){const al=[];
+ if(S.mods){const n=S.mods.filter(m=>m.version&&S.info[m.modId]&&S.info[m.modId].version&&S.info[m.modId].version!==m.version).length;if(n)al.push({id:'upd',k:'rose',i:'package',t:`${n} pinned mod${n>1?'s have':' has'} a newer version`,s:'Pinned mods stay on their version until you change it.',b:'Review',a:'go',v:'mods'})}
+ S.locks.forEach(l=>al.push({id:'lock-'+l.file,k:'warn',i:'lock',t:`${l.user} is editing ${l.file.split('/').pop()}`,s:`Open for ${dur(Date.now()/1e3-l.since)}. Others can read it but not save.`,b:'Open',a:'openFile',v:l.file}));
+ if(S.team){S.team.users.filter(u=>!u.identity).forEach(u=>al.push({id:'noid-'+u.name,k:'dusk',i:'key',t:`${u.name} has no in-game admin ID`,s:'They can use the panel but not #login in game without the password.',b:'Link ID',a:'go',v:'team'}));if(!S.team.rcon_in_sync)al.push({id:'sync',k:'bad',i:'alert',t:'RCON password differs from qPanel',s:'The config and qPanel show different RCON passwords. A restart usually fixes it.'})}
+ if(S.upd&&S.upd.available)al.push({id:'appupd',k:'rose',i:'download',t:`Panel update ${S.upd.latest} is ready`,s:'Installs in a few seconds; the window restarts.',b:'Update',a:'updNow'});
+ S.alerts=al;const at=$('#attn');if(at)at.innerHTML=attnHTML(al.filter(a=>!S.dismissed.has(a.id)));const ll=$('#lockl');if(ll)ll.innerHTML=locksHTML()}
+/* chart */
+const chartRO=new ResizeObserver(()=>drawChart());
+async function loadHist(){if(S.range==='live')return drawChart();const r=await api('player_history',+S.range);if(r.ok){S.hist[S.range]=r.points;drawChart()}}
+function series(){const pts=S.range==='live'?S.live:(S.hist[S.range]||[]);return pts.map(([t,v])=>({t:new Date(t*1e3),v:v??0,gap:v==null}))}
+const tl=t=>S.range==='live'?clk(t):S.range==='168'?DAY[t.getDay()]+' '+pad(t.getHours())+':00':hm(t);
+function drawChart(){const sv=$('#pchart');if(!sv)return;const d=series(),n=d.length;const W=Math.max(280,sv.clientWidth||600),H=260,L=34,R=12,T=22,B=28;sv.setAttribute('viewBox',`0 0 ${W} ${H}`);sv.setAttribute('height',H);
+ if(n<2){sv.innerHTML=`<text x="${W/2}" y="${H/2}" text-anchor="middle" class="ax">${S.range==='live'?'Collecting… a point every 5 seconds':'No history yet. The panel records player counts while it is open.'}</text>`;sv._c=null;return}
+ const mx0=Math.max(10,...d.map(p=>p.v)),st=mx0<=40?10:mx0<=80?20:50,mx=Math.ceil(mx0/st)*st;const t0=d[0].t,t1=d[n-1].t,span=(t1-t0)||1;const x=i=>L+((d[i].t-t0)/span)*(W-L-R),y=v=>T+(H-T-B)*(1-v/mx);
+ let g='';for(let v=0;v<=mx;v+=st){const yy=y(v).toFixed(1);g+=`<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" class="gl"/><text x="${L-8}" y="${+yy+4}" text-anchor="end" class="ax">${v}</text>`}
+ const tk=W<520?3:5;for(let k=0;k<tk;k++){const i=Math.round(k*(n-1)/(tk-1));g+=`<text x="${x(i).toFixed(1)}" y="${H-8}" text-anchor="${k===0?'start':k===tk-1?'end':'middle'}" class="ax">${tl(d[i].t)}</text>`}
+ let mk='',lx=-99;d.forEach((p,i)=>{if(p.gap&&(i===0||!d[i-1].gap)&&x(i)-lx>60){lx=x(i);mk+=`<line x1="${x(i).toFixed(1)}" x2="${x(i).toFixed(1)}" y1="${T}" y2="${H-B}" class="mk bad"/><text x="${(x(i)+5).toFixed(1)}" y="${T-6}" class="mkt bad">Down ${hm(p.t)}</text>`}});
+ const pts=d.map((p,i)=>`${x(i).toFixed(1)},${y(p.v).toFixed(1)}`).join(' ');
+ sv.innerHTML=`<defs><linearGradient id="pgr" x1="0" x2="0" y1="0" y2="1"><stop offset="0" style="stop-color:var(--rose);stop-opacity:.32"/><stop offset="1" style="stop-color:var(--rose);stop-opacity:0"/></linearGradient></defs>${g}${mk}<polygon points="${x(0)},${H-B} ${pts} ${x(n-1)},${H-B}" fill="url(#pgr)"/><polyline points="${pts}" fill="none" stroke="var(--rose)" stroke-width="2.2" stroke-linejoin="round"/><circle cx="${x(n-1)}" cy="${y(d[n-1].v)}" r="4.5" fill="var(--rose)"/><g id="hov" style="display:none"><line id="hl" y1="${T}" y2="${H-B}" class="hl"/><circle id="hc" r="5.5" fill="var(--bg)" stroke="var(--rose)" stroke-width="2.2"/></g>`;
+ sv._c={d,x,y,W,L,R,n};if(S.hov!=null)showHov(S.hov)}
+function hover(e){const sv=$('#pchart'),c=sv._c;if(!c)return;const r=sv.getBoundingClientRect();const px=(e.clientX-r.left)*(c.W/r.width);let best=0,bd=1e9;for(let i=0;i<c.n;i++){const dd=Math.abs(c.x(i)-px);if(dd<bd){bd=dd;best=i}}S.hov=best;showHov(best)}
+function showHov(i){const sv=$('#pchart'),c=sv&&sv._c;if(!c)return;i=Math.min(i,c.n-1);const p=c.d[i];const X=c.x(i),Y=c.y(p.v);$('#hov').style.display='';$('#hl').setAttribute('x1',X);$('#hl').setAttribute('x2',X);$('#hc').setAttribute('cx',X);$('#hc').setAttribute('cy',Y);
+ const tip=$('#ctip'),r=sv.getBoundingClientRect(),sx=r.width/c.W;tip.hidden=false;tip.innerHTML=p.gap?`<b>No answer</b><div class="dim">${hm(p.t)}</div>`:`<b>${p.v}</b> players<div class="dim">${S.range==='168'?DAY[p.t.getDay()]+' '+dshort(p.t)+', ':''}${S.range==='live'?clk(p.t):hm(p.t)}</div>`;tip.style.left=Math.max(60,Math.min(r.width-60,X*sx))+'px';tip.style.top=Math.max(0,Y*sx-62)+'px'}
+
+/* ================= CONSOLE ================= */
+const LRE=/^(\d\d:\d\d:\d\d)(?:\.\d+)?\s+([A-Z][A-Z_ ]*?)\s*(?:\((\w)\))?\s*:\s?(.*)$/;
+function addText(text){const out=[];for(const raw of text.split(/\r?\n/)){if(!raw.trim())continue;const m=LRE.exec(raw);let l;
+  if(m){const tag=m[2].trim(),lv=m[3],msg=m[4];const k=lv==='E'||/\berror\b/i.test(tag)?'err':lv==='W'?'warn':/RCON|BATTLEYE/i.test(tag)?'rcon':/player\b.*\b(connect|disconnect|join|left)|(connect|disconnect)ed/i.test(msg)?'join':'info';l={t:m[1],tag,m:msg,k}}
+  else l={t:'',tag:'',m:raw,k:/error/i.test(raw)?'err':'info'};out.push(l)}
+ if(!out.length)return;S.lines.push(...out);if(S.lines.length>3000)S.lines.splice(0,S.lines.length-3000);
+ if(S.view==='console'&&!S.paused){const g=$('#log');if(g){const f=out.filter(passF);if(f.length){if(g.querySelector('.empty'))g.innerHTML='';g.insertAdjacentHTML('beforeend',f.map(lineH).join(''));while(g.children.length>800)g.firstChild.remove();if(S.follow)g.scrollTop=g.scrollHeight}}}
+ if(S.view==='overview'){const mc=$('#minicon');if(mc){mc.innerHTML=S.lines.slice(-30).map(lineH).join('');mc.scrollTop=mc.scrollHeight}}}
+const CF=[['all','All'],['warn','Problems'],['join','Joins'],['rcon','RCON']];
+const passF=l=>{const f=S.conF;const okF=f==='all'||(f==='warn'?l.k==='warn'||l.k==='err':f==='rcon'?l.k==='rcon'||l.k==='cmd':l.k===f);return okF&&(!S.conQ||(l.m+' '+l.tag).toLowerCase().includes(S.conQ.toLowerCase()))};
+const hl=t=>{const e=esc(t);if(!S.conQ)return e;const q=esc(S.conQ).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');return e.replace(new RegExp(q,'gi'),m=>`<mark>${m}</mark>`)};
+const lineH=l=>l.tag||l.k==='cmd'?`<div class="ln k-${l.k}"><span class="ts">${l.t}</span><span class="tg">${esc(l.tag)}</span><span class="msg">${hl(l.m)}</span></div>`:`<div class="ln raw k-${l.k}"><span class="ts">${l.t}</span><span class="msg">${hl(l.m)}</span></div>`;
+const conLines=()=>{const ls=S.lines.filter(passF).slice(-800);return ls.length?ls.map(lineH).join(''):`<div class="empty">${S.lines.length?'No lines match.':'Waiting for the log…'}</div>`};
+const CMDS=[['#players','List everyone online with their Identity IDs'],['#kick','#kick <player #> — remove a player'],['#ban create','#ban create <player #> <seconds> <reason>'],['#ban list','Show bans, one page at a time'],['#ban remove','#ban remove <Identity ID>'],['#restart','Reload the scenario; players stay connected'],['#shutdown','Stop the server process; the host starts it again'],['#logout','Log the panel out of RCON admin']];
+function vConsole(){return `
+ <div class="ph"><div class="grow"><h1>Console</h1><div class="sub"><span class="mono" data-live="logfile"></span> · new lines every 2 seconds</div></div>
+  <div class="cstat cstat2" aria-label="This session"><div><b data-live="cnt-all"></b><span>Lines</span></div><div><b data-live="cwarn" style="color:var(--warn)"></b><span>Warnings</span></div><div><b data-live="cerr" style="color:var(--bad)"></b><span>Errors</span></div></div></div>
+ <div class="conwrap full"><div class="conmain">
+  <div class="tb"><div class="seg" role="group" aria-label="Show">${CF.map(([k,l])=>`<button class="${S.conF===k?'on':''}" data-a="conF" data-v="${k}" aria-pressed="${S.conF===k}">${l}<span class="cnt" data-live="cnt-${k}"></span></button>`).join('')}</div>
+   <label class="srch">${ic('search',16)}<input class="in" id="conq" data-in="conq" placeholder="Filter lines" value="${esc(S.conQ)}" aria-label="Filter lines"></label>
+   <button class="btn sm ${S.follow?'on':''}" data-a="follow" aria-pressed="${S.follow}">${ic('down',15)}Follow</button>
+   <button class="btn sm" data-a="pauseCon" aria-pressed="${S.paused}">${S.paused?ic('play',14)+'Resume':ic('pause',14)+'Pause'}</button></div>
+  <div class="log" id="log" role="log" tabindex="0" aria-label="Server console">${conLines()}</div>
+  <div class="cmdbar"><span class="pr" aria-hidden="true">›</span><input class="in" id="cmd" data-in="cmd" placeholder="RCON command, e.g. #players" autocomplete="off" aria-label="RCON command"><button class="btn pri" data-a="sendCmd">Send</button>${['#players','#ban list'].map(c=>`<button class="btn" data-a="qcmd" data-v="${c}" title="Run ${c}">${c}</button>`).join('')}<div class="sugg" id="sugg" hidden></div></div>
+  <div class="dim sm">Tab completes · ↑ ↓ history · every command is logged with your name. Passwords in the log are hidden.</div>
+ </div></div>`}
+async function runCmd(c){c=c.trim();if(!c)return;S.cmdHist.push(c);S.hi=S.cmdHist.length;addText('');S.lines.push({t:clk(),tag:'YOU',m:c,k:'cmd'});if(S.view==='console'){const g=$('#log');g.insertAdjacentHTML('beforeend',lineH(S.lines[S.lines.length-1]));g.scrollTop=1e9}
+ const r=await call('rcon_command',c);if(r.ok){const out=(r.output||'(no answer)').split(/\r?\n/).filter(Boolean).map(m=>({t:clk(),tag:'RCON',m,k:'rcon'}));S.lines.push(...out);if(S.view==='console'){const g=$('#log');g.insertAdjacentHTML('beforeend',out.map(lineH).join(''));g.scrollTop=1e9}}}
+
+/* ================= PLAYERS ================= */
+function vPlayers(){return `
+ <div class="ph"><div class="grow"><h1>Players</h1><div class="sub"><span data-live="players"></span> online · peak <span data-live="peak"></span> today · live</div></div>
+  <div class="row g8"><button class="btn" data-a="refreshPlayers">${ic('restart',16)}Refresh</button><button class="btn" data-a="copyAll">${ic('copy',16)}Copy all IDs</button></div></div>
+ <div class="tabs" role="tablist">${[['online','Online'],['bans','Bans'],['recent','Recent sessions']].map(([k,l])=>`<button role="tab" class="${S.pTab===k?'on':''}" aria-selected="${S.pTab===k}" data-a="pTab" data-v="${k}">${l}${k==='online'?' <span class="n" data-live="players"></span>':k==='bans'&&S.bans?` <span class="n">${S.bans.length}</span>`:''}</button>`).join('')}</div>
+ <div id="ptab">${S.pTab==='online'?pOnline():S.pTab==='bans'?pBans():pRecent()}</div>`}
+function pOnline(){return `
+ <div class="tb"><label class="srch">${ic('search',16)}<input class="in" id="pq" data-in="pq" placeholder="Search name or Identity ID" value="${esc(S.pq)}" aria-label="Search players"></label>
+  <div class="seg" role="group" aria-label="Filter">${[['all','Everyone'],['new','New today'],['flag','Has notes']].map(([k,l])=>`<button class="${S.pF===k?'on':''}" data-a="pF" data-v="${k}">${l}</button>`).join('')}</div>
+  <div class="row g8 grow" id="bulk" style="justify-content:flex-end">${bulk()}</div></div>
+ <div class="card flush"><div class="tw"><table class="t stack"><thead><tr><th class="cb"><input type="checkbox" data-ch="selAll" aria-label="Select all"></th><th>Player</th><th>Identity ID</th><th>This session</th><th>Visits</th><th>First seen</th><th class="acts"><span class="sr">Actions</span></th></tr></thead><tbody id="pbody">${pRows()}</tbody></table></div></div>
+ <div class="dim sm">Session time, visits and first seen are counted by this panel while it's open, on this PC.</div>`}
+const today=()=>new Date().toISOString().slice(0,10);
+function pRows(){if(!S.playersAt)return `<tr><td colspan="7"><div class="loading">${ic('restart',16,'spin')}Asking the server…</div></td></tr>`;
+ const q=S.pq.trim().toLowerCase();let l=S.players;if(S.pF==='new')l=l.filter(p=>p.first===today()&&p.visits<=1);if(S.pF==='flag')l=l.filter(p=>p.note);if(q)l=l.filter(p=>p.name.toLowerCase().includes(q)||(p.identity||'').includes(q));
+ if(!l.length)return `<tr><td colspan="7"><div class="empty">${S.players.length?'No players match.':online()?'Nobody is online.':'The server is not answering.'}</div></td></tr>`;
+ const team=new Set((S.team?S.team.users.map(u=>u.identity):[]).filter(Boolean));
+ return l.map(p=>`<tr class="click ${S.sel.has(p.id)?'sel':''}" data-a="openPlayer" data-v="${esc(p.id)}"><td class="cb" data-a="noop"><input type="checkbox" data-ch="sel" data-v="${esc(p.id)}" ${S.sel.has(p.id)?'checked':''} aria-label="Select ${esc(p.name)}"></td>
+  <td><div class="who">${av(p.name)}<div><b>${esc(p.name)}</b> <span class="dim sm">#${esc(p.id)}</span> ${team.has(p.identity)?'<span class="chip rose">Team</span>':''}${p.first===today()&&p.visits<=1?' <span class="chip ok">New</span>':''}${p.note?` <span class="chip warn">${ic('info',12)}Notes</span>`:''}</div></div></td>
+  <td>${p.identity?`<button class="idb mono" data-a="copy" data-v="${esc(p.identity)}" aria-label="Copy Identity ID">${sid(p.identity)}${ic('copy',13)}</button>`:'<span class="dim">—</span>'}</td>
+  <td data-sess="${esc(p.id)}">${dur(p.session)}</td><td>${p.visits}</td><td>${p.first===today()?'Today':esc(p.first)}</td>
+  <td class="acts"><button class="btn sm gh" data-a="kickDlg" data-v="${esc(p.id)}">${ic('kick',15)}Kick</button><button class="btn sm dan" data-a="banDlg" data-v="${esc(p.id)}">${ic('ban',15)}Ban</button></td></tr>`).join('')}
+function bulk(){const n=S.sel.size;if(!n)return '';return `<span class="mut sm"><b style="color:var(--ink)">${n}</b> selected</span><button class="btn sm" data-a="copySel">${ic('copy',14)}Copy IDs</button><button class="btn sm" data-a="kickSel">${ic('kick',14)}Kick</button><button class="btn sm dan" data-a="banSel">${ic('ban',14)}Ban</button><button class="btn sm gh ico" data-a="clearSel" aria-label="Clear selection">${ic('x',15)}</button>`}
+function pBans(){return `<div class="tb"><label class="srch">${ic('search',16)}<input class="in" placeholder="Search bans" aria-label="Search bans" data-in="bq" id="bq"></label><div class="grow"></div><button class="btn" data-a="loadBans">${ic('restart',16)}Refresh</button></div>
+ <div class="card flush"><div class="tw"><table class="t stack"><thead><tr><th>Player</th><th>Identity ID</th><th class="acts"><span class="sr">Actions</span></th></tr></thead><tbody id="bbody">${banRows('')}</tbody></table></div></div><div class="dim sm">From the server's own ban list (#ban list).</div>`}
+const banRows=q=>{if(!S.bans)return `<tr><td colspan="3"><div class="loading">${ic('restart',16,'spin')}Loading bans…</div></td></tr>`;const l=S.bans.filter(b=>!q||(b.name+b.uid).toLowerCase().includes(q.toLowerCase()));return l.length?l.map(b=>`<tr><td><div class="who">${av(b.name||'?',26)}<b>${esc(b.name||'—')}</b></div></td><td><button class="idb mono" data-a="copy" data-v="${esc(b.uid)}">${esc(b.uid)}${ic('copy',13)}</button></td><td class="acts"><button class="btn sm" data-a="unban" data-v="${esc(b.uid)}">Unban</button></td></tr>`).join(''):`<tr><td colspan="3"><div class="empty">No bans.</div></td></tr>`};
+async function loadBans(quiet){const r=quiet?await api('bans'):await call('bans');if(r.ok){if(quiet&&JSON.stringify(r.rows)===JSON.stringify(S.bans))return;S.bans=r.rows;const b=$('#bbody');if(b)b.innerHTML=banRows($('#bq')?.value||'')}}
+async function loadSessions(){const r=await api('recent_sessions');if(r.ok){if(JSON.stringify(r.rows)===JSON.stringify(S.sessions))return;S.sessions=r.rows;if(S.view==='players'&&S.pTab==='recent')$('#ptab').innerHTML=pRecent()}}
+function pRecent(){return `<div class="card flush"><div class="tw"><table class="t stack"><thead><tr><th>Player</th><th>Joined</th><th>Played</th><th>Identity ID</th></tr></thead><tbody>${S.sessions.length?S.sessions.map(s=>`<tr><td><div class="who">${av(s.name,26)}<b>${esc(s.name)}</b></div></td><td>${hm(new Date(s.start*1e3))}</td><td>${dur(s.seconds)}</td><td>${s.identity?`<button class="idb mono" data-a="copy" data-v="${esc(s.identity)}">${sid(s.identity)}${ic('copy',13)}</button>`:'—'}</td></tr>`).join(''):'<tr><td colspan="4"><div class="empty">No one has left since the panel opened.</div></td></tr>'}</tbody></table></div></div>`}
+const P=id=>S.players.find(p=>p.id===String(id));
+function openPlayer(id){const p=P(id);if(!p)return;drawer(`
+ <header class="dh">${av(p.name,52)}<div class="grow"><h2 style="font-size:22px">${esc(p.name)}</h2><div class="row g6 wrap" style="margin-top:6px"><span class="chip ok"><span class="dot"></span>Online · player #${esc(p.id)}</span></div></div><button class="btn ico gh" data-a="closeDrawer" aria-label="Close">${ic('x')}</button></header>
+ <div class="bdy">
+  <div class="st4"><div><span>This session</span><b data-sess="${esc(p.id)}">${dur(p.session)}</b></div><div><span>Played (seen by panel)</span><b>${p.play_hours} h</b></div><div><span>Visits</span><b>${p.visits}</b></div><div><span>First seen</span><b>${p.first===today()?'Today':esc(p.first)}</b></div></div>
+  <div class="fld"><label>Identity ID</label>${p.identity?`<div class="copyrow"><code>${esc(p.identity)}</code><button class="btn sm" data-a="copy" data-v="${esc(p.identity)}">${ic('copy',14)}Copy</button></div>`:'<div class="dim sm">Not reported by the server for this player.</div>'}</div>
+  ${p.names&&p.names.length>1?`<div class="fld"><label>Names used with this ID</label><div class="chips">${p.names.map(n=>`<span class="chip">${esc(n)}</span>`).join('')}</div></div>`:''}
+  ${p.identity?`<div class="fld"><label for="pnote">Notes</label><textarea class="in" id="pnote" rows="4" data-in="pnote" data-v="${esc(p.identity)}" placeholder="${isMod()?'Shared with the team':'Kept on this PC'}">${esc(p.note||'')}</textarea><div class="help" id="pnoteh">${isMod()?'Saves as you type · shared with the team':'Saves as you type · on this PC only'}</div></div>`:''}
+ </div>
+ <footer><button class="btn" data-a="kickDlg" data-v="${esc(p.id)}">${ic('kick',16)}Kick</button><button class="btn dan" data-a="banDlg" data-v="${esc(p.id)}">${ic('ban',16)}Ban…</button><div class="grow"></div>${isOwner()&&p.identity?`<button class="btn gh" data-a="addDlg" data-v="${esc(p.identity)}">${ic('userplus',16)}Add to team</button>`:''}</footer>`)}
+const DURS=[['900','15 min'],['1800','30 min'],['3600','1 hour'],['10800','3 hours'],['21600','6 hours'],['43200','12 hours'],['86400','1 day'],['259200','3 days'],['604800','7 days'],['1209600','14 days'],['2592000','30 days'],['7776000','90 days'],['15552000','6 months'],['31536000','1 year'],['0','Permanent']];
+const UNITS=[['1','seconds'],['60','minutes'],['3600','hours'],['86400','days'],['604800','weeks']];
+const durLabel=sec=>{sec=+sec;if(!sec)return 'permanently';const d=DURS.find(x=>+x[0]===sec);if(d)return 'for '+d[1];const u=[...UNITS].reverse().find(([k])=>sec%+k===0)||UNITS[0];const n=sec/+u[0];return `for ${n} ${n===1?u[1].slice(0,-1):u[1]}`};
+const REAS=['Team killing','Cheating','Toxic chat','Griefing','Ignoring admins'];
+function banDlg(ids){const ps=ids.map(P).filter(Boolean);if(!ps.length)return;S.bf={ids:ps.map(p=>p.id),d:'86400',r:''};
+ modal(`<header><span class="mi bad">${ic('ban',20)}</span><div><h2>Ban ${ps.length>1?ps.length+' players':esc(ps[0].name)}</h2><div class="mut sm">${ps.length>1?ps.map(p=>esc(p.name)).join(', ')+'. ':''}They're removed now and can't rejoin until the ban ends.</div></div></header>
+ <div class="bdy"><div class="fld"><label>How long</label><div class="chips">${DURS.map(([v,l])=>`<button class="pill ${v===S.bf.d?'on':''}" data-a="bdur" data-v="${v}">${l}</button>`).join('')}</div>
+  <div class="row g8 wrap" style="align-items:center"><span class="mut sm">Or exactly</span><input class="in" id="bnum" type="number" min="1" step="any" placeholder="e.g. 45" style="max-width:110px" data-in="bcust" aria-label="Custom ban length"><select class="in auto" id="bunit" data-ch="bcust" aria-label="Unit">${UNITS.map(([v,l])=>`<option value="${v}" ${v==='3600'?'selected':''}>${l}</option>`).join('')}</select></div></div>
+  <div class="fld"><label for="breason">Reason</label><input class="in" id="breason" data-in="breason" maxlength="120" placeholder="Shown to them when they try to join"><div class="chips">${REAS.map(r=>`<button class="pill" data-a="brea" data-v="${r}">${r}</button>`).join('')}</div></div>
+  <div class="copyrow"><span class="dim sm">Sends</span><code id="bcmd"></code></div></div>
+ <footer><button class="btn gh" data-a="closeModal">Cancel</button><button class="btn dan solid" data-a="doBan" id="bgo">Ban</button></footer>`);updBan()}
+function custBan(){const raw=$('#bnum').value.trim();S.bf.bad=null;if(raw===''){S.bf.d=S.bf.pill||'86400'}else{const sec=Math.round(parseFloat(raw.replace(',','.'))*+$('#bunit').value);if(!(sec>=1))S.bf.bad='At least 1 second';else if(sec>315360000)S.bf.bad='At most 10 years';else S.bf.d=String(sec)}updBan()}
+function updBan(){const f=S.bf,ps=f.ids.map(P).filter(Boolean),l=durLabel(f.d);$('#bcmd').textContent=ps.map(p=>`#ban create ${p.id} ${f.d} ${f.r||'…'}`).join('  ');const g=$('#bgo'),n=$('#bnum');g.disabled=!!f.bad;n&&n.setAttribute('aria-invalid',!!f.bad);n&&(n.style.borderColor=f.bad?'var(--bad)':'');g.textContent=f.bad?f.bad:`Ban ${ps.length>1?ps.length+' players':ps[0].name} ${l}`;if(f.bad)$('#bcmd').textContent='—';$$('[data-a=bdur]').forEach(b=>b.classList.toggle('on',!f.bad&&b.dataset.v===f.d))}
+function kickDlg(ids){const ps=ids.map(P).filter(Boolean);if(!ps.length)return;S.kf={ids:ps.map(p=>p.id)};
+ modal(`<header><span class="mi rose">${ic('kick',20)}</span><div><h2>Kick ${ps.length>1?ps.length+' players':esc(ps[0].name)}</h2><div class="mut sm">They can rejoin straight away. Use a ban to keep them out.</div></div></header>
+ <footer><button class="btn gh" data-a="closeModal">Cancel</button><button class="btn pri" data-a="doKick">Kick ${ps.length>1?ps.length+' players':esc(ps[0].name)}</button></footer>`)}
+
+/* ================= MODS ================= */
+const minfo=id=>S.info[id]||{};
+function modDiff(){if(!S.mods||!S.saved)return[];const a=S.saved,b=S.mods,out=[];const ai={},bi={};a.forEach((m,i)=>ai[m.modId]={...m,i});b.forEach((m,i)=>bi[m.modId]={...m,i});
+ b.forEach(m=>{const o=ai[m.modId],n=m.name||minfo(m.modId).name||m.modId;if(!o)out.push({t:'add',s:'+',x:`Add ${n}`,b:minfo(m.modId).size||0});else{if(o.on!==m.on)out.push({t:m.on?'add':'del',s:m.on?'+':'−',x:`Turn ${m.on?'on':'off'} ${n}`});if((o.version||'')!==(m.version||''))out.push({t:'ver',s:'↑',x:`${n}: ${o.version||'latest'} → ${m.version||'latest'}`})}});
+ a.forEach(m=>{if(!bi[m.modId])out.push({t:'del',s:'−',x:`Remove ${m.name||m.modId}`})});
+ const ao=a.filter(m=>m.on&&bi[m.modId]&&bi[m.modId].on).map(m=>m.modId).join(),bo=b.filter(m=>m.on&&ai[m.modId]&&ai[m.modId].on).map(m=>m.modId).join();if(ao!==bo)out.push({t:'mod',s:'⇅',x:'Change load order'});
+ if(S.scenario!==S.savedScenario)out.push({t:'mod',s:'•',x:'Change scenario'});return out}
+function issues(){if(!S.mods)return[];const out=[],ids={};S.mods.forEach(m=>ids[m.modId]=m);
+ S.mods.forEach(m=>{if(!m.on)return;(minfo(m.modId).deps||[]).forEach(d=>{if(!ids[d.id])out.push({k:'bad',x:`${m.name} needs ${d.name}, which isn't in the list. The server downloads it anyway, but listing it keeps things clear.`,b:'Add it',a:'addDep',v:d.id+'|'+d.name});else if(!ids[d.id].on)out.push({k:'bad',x:`${m.name} needs ${d.name}, which is turned off.`,b:'Turn it on',a:'modOn',v:d.id})})});
+ const scenMod=S.mods.find(m=>(minfo(m.modId).scenarios||[]).some(s=>s.id===S.scenario));if(scenMod&&!scenMod.on)out.push({k:'bad',x:`The scenario comes from ${scenMod.name}, which is turned off. The server won't start.`,b:'Turn it on',a:'modOn',v:scenMod.modId});
+ S.mods.forEach(m=>{const i=minfo(m.modId);if(m.on&&i.obsolete)out.push({k:'warn',x:`${m.name} is marked obsolete by its author.`});if(m.on&&i.error)out.push({k:'warn',x:`Couldn't read ${m.name} from the Workshop (${i.error}).`})});return out}
+const modStats=()=>{const on=S.mods.filter(m=>m.on);return{on:on.length,total:S.mods.length,size:on.reduce((a,m)=>a+(minfo(m.modId).size||0),0),upd:S.mods.filter(m=>m.version&&minfo(m.modId).version&&minfo(m.modId).version!==m.version).length,iss:issues().filter(i=>i.k==='bad').length}};
+async function loadMods(quiet,fresh){const r=quiet?await api('mods_state',!!fresh):await call('mods_state',!!fresh);if(!r.ok){if(!quiet&&S.view==='mods')$('#main').innerHTML=`<div class="card empty">${esc(r.error)}</div>`;return}
+ S.info=r.info;S.saved=r.mods.map(m=>({modId:m.modId,name:m.name||minfo(m.modId).name||m.modId,version:m.version||'',on:m.on}));S.mods=S.saved.map(m=>({...m}));S.scenario=S.savedScenario=r.scenario;S.presets=r.presets||[];buildAlerts();if(S.view==='mods'||S.view==='config')render();else paint()}
+function vMods(){if(!S.mods)return `<div class="ph"><div class="grow"><h1>Mods</h1></div></div><div class="loading">${ic('restart',16,'spin')}Reading the server config and the Workshop…</div>`;return `
+ <div class="ph"><div class="grow"><h1>Mods</h1><div class="sub">Changes stay a draft until you apply them. Applying writes the server config, keeps a backup, and they load at the next restart.</div></div>
+  <div class="row wrap g8"><button class="btn" data-a="checkUpd">${ic('restart',16)}Check the Workshop</button><button class="btn pri" data-a="updAll" ${modStats().upd?'':'disabled'}>${ic('download',16)}Update pinned${modStats().upd?' · '+modStats().upd:''}</button></div></div>
+ <div class="stats" id="mstats">${mStats()}</div>
+ <div class="tabs" role="tablist">${[['installed','Installed',S.mods.length],['workshop','Workshop',''],['presets','Presets',S.presets.length]].map(([k,l,n])=>`<button role="tab" class="${S.modTab===k?'on':''}" aria-selected="${S.modTab===k}" data-a="modTab" data-v="${k}">${l}${n!==''?`<span class="n">${n}</span>`:''}</button>`).join('')}</div>
+ <div id="mbody" style="display:flex;flex-direction:column;gap:16px">${S.modTab==='installed'?mInst():S.modTab==='workshop'?mWs():mPre()}</div>
+ <div id="pbarw">${pbar()}</div>`}
+function mStats(){const st=modStats();return `<div class="stat"><span>Turned on</span><b>${st.on} <span class="dim" style="font-size:18px">of ${st.total}</span></b></div><div class="stat"><span>Download size</span><b>${size(st.size)}</b></div><div class="stat ${st.upd?'hl':''}"><span>Pinned, newer exists</span><b>${st.upd}</b></div><div class="stat"><span>Problems</span><b style="color:${st.iss?'var(--bad)':'var(--ok)'}">${st.iss||'None'}</b></div>`}
+const depIds=id=>(minfo(id).deps||[]).map(d=>d.id);
+function depClosure(id){const seen=new Set(),st=[...depIds(id)];while(st.length){const x=st.pop();if(seen.has(x))continue;seen.add(x);st.push(...depIds(x))}return seen}
+function modNames(){const n={};(S.mods||[]).forEach(m=>n[m.modId]=m.name);(S.mods||[]).forEach(m=>(minfo(m.modId).deps||[]).forEach(d=>{if(!n[d.id])n[d.id]=d.name}));return n}
+const MST=[['all','All'],['on','On'],['off','Off'],['changed','Not applied'],['pinned','Pinned'],['update','Update available'],['problem','Problems'],['scen','Adds scenarios'],['nodeps','Needs nothing'],['lib','Needed by others']];
+function modMatch(m,sv,iss,f=S.mf,qq=S.mq){const i=minfo(m.modId),id=m.modId,o=sv[id];
+ if(f.needs&&!(f.deep?depClosure(id).has(f.needs):depIds(id).includes(f.needs)))return false;
+ if(f.by&&!(f.deep?depClosure(f.by):new Set(depIds(f.by))).has(id))return false;
+ switch(f.st){case'on':if(!m.on)return false;break;case'off':if(m.on)return false;break;
+  case'changed':if(o&&o.on===m.on&&(o.version||'')===(m.version||''))return false;break;case'pinned':if(!m.version)return false;break;
+  case'update':if(!(m.version&&i.version&&i.version!==m.version))return false;break;
+  case'problem':if(!iss.some(x=>x.x.startsWith(m.name+' ')||x.v===id))return false;break;
+  case'scen':if(!(i.scenarios||[]).length)return false;break;case'nodeps':if(depIds(id).length)return false;break;
+  case'lib':if(!S.mods.some(x=>depIds(x.modId).includes(id)))return false;break}
+ const q=qq.trim().toLowerCase();if(!q)return true;
+ return q.split(/\s+/).every(t=>{const[k,...r]=t.split(':'),v=r.join(':');
+  if(v&&k==='needs')return (i.deps||[]).some(d=>d.name.toLowerCase().includes(v));
+  if(v&&(k==='neededby'||k==='by'))return S.mods.some(x=>x.name.toLowerCase().includes(v)&&depIds(x.modId).includes(id));
+  if(v&&k==='author')return (i.author||'').toLowerCase().includes(v);
+  if(v&&k==='tag')return (i.tags||[]).some(g=>g.toLowerCase().includes(v));
+  if(v&&k==='is')return ({on:m.on,off:!m.on,pinned:!!m.version,latest:!m.version}[v])??true;
+  return [m.name,i.author,id,...(i.tags||[])].join(' ').toLowerCase().includes(t)})}
+function mSorted(list){const r=mSorted0(list);return S.mf.rev?[...r].reverse():r}
+function mSorted0(list){const k=S.mf.sort;if(k==='order')return list;const c=[...list],users=id=>S.mods.filter(x=>depIds(x.modId).includes(id)).length;
+ if(k==='name')c.sort((a,b)=>a.name.localeCompare(b.name));else if(k==='size')c.sort((a,b)=>(minfo(b.modId).size||0)-(minfo(a.modId).size||0));
+ else if(k==='updated')c.sort((a,b)=>String(minfo(b.modId).updated||'').localeCompare(String(minfo(a.modId).updated||'')));
+ else if(k==='deps')c.sort((a,b)=>users(b.modId)-users(a.modId));return c}
+function mFilterBar(shown,sv,iss,canDrag){const f=S.mf,names=modNames(),opts=sel=>`<option value="">Any mod</option>`+Object.entries(names).sort((a,b)=>a[1].localeCompare(b[1])).map(([id,n])=>`<option value="${id}" ${sel===id?'selected':''}>${esc(n)}</option>`).join('');
+ const active=f.st!=='all'||f.needs||f.by||S.mq.trim()||f.sort!=='order'||f.rev;
+ const DIRL={order:['Top loads first','Bottom first'],name:['A to Z','Z to A'],size:['Largest first','Smallest first'],updated:['Newest first','Oldest first'],deps:['Most needed first','Least needed first']}[f.sort],dl=DIRL[f.rev?1:0];
+ const help=(canDrag?'Drag rows to change load order. Top loads first.':'Sorted view: set Sort to Load order (top first) to drag rows.')+' Turned-off mods are kept by the panel, not in the config. Search also understands needs:x, by:x, author:x, tag:x, is:on/off/pinned.';
+ return `<div class="mfb"><div class="mfr"><label class="srch">${ic('search',15)}<input class="in" id="mq" data-in="mq" placeholder="Search mods, or needs:x  by:x  author:x" value="${esc(S.mq)}" aria-label="Search installed mods"></label>
+  <label class="mfl"><span>Needs</span><select class="in" data-ch="mfNeeds" aria-label="Show mods that need this mod">${opts(f.needs)}</select></label>
+  <label class="mfl"><span>Needed by</span><select class="in" data-ch="mfBy" aria-label="Show mods that this mod needs">${opts(f.by)}</select></label>
+  <label class="mfc" title="Also count mods needed through other mods"><input type="checkbox" data-ch="mfDeep" ${f.deep?'checked':''}>Indirect</label>
+  <span class="mfg"><label class="mfl"><span>Sort</span><select class="in" data-ch="mfSort" aria-label="Sort">${[['order','Load order'],['name','Name'],['size','Size'],['updated','Recently updated'],['deps','Most needed']].map(([k,l])=>`<option value="${k}" ${f.sort===k?'selected':''}>${l}</option>`).join('')}</select></label><button class="btn sm ico sdir" data-a="mfDir" title="${dl} (click to reverse)" aria-label="Sort direction: ${dl}. Click to reverse">${ic(f.rev?'sortup':'sortdown',16)}</button></span>
+  <span class="grow"></span><span class="dim sm nowrap">${shown} of ${S.mods.length}</span>${active?`<button class="btn sm gh" data-a="mfClear">${ic('x',14)}Clear</button>`:''}<span class="hint" tabindex="0" title="${esc(help)}" aria-label="${esc(help)}">${ic('info',16)}</span></div>
+ <div class="seg mseg" role="group" aria-label="Show">${MST.map(([k,l])=>{const n=S.mods.filter(m=>modMatch(m,sv,iss,{st:k},'')).length;return k!=='all'&&!n&&f.st!==k?'':`<button class="${f.st===k?'on':''}" data-a="mfSt" data-v="${k}" aria-pressed="${f.st===k}">${l}<span class="n">${n}</span></button>`}).join('')}</div></div>`}
+function mInst(){const iss=issues(),sv={};S.saved.forEach(m=>sv[m.modId]=m);const list=mSorted(S.mods.filter(m=>modMatch(m,sv,iss))),canDrag=S.mf.sort==='order'&&!S.mf.rev;
+ const issShown=iss.length>3&&!S.issOpen?iss.slice(0,2):iss;
+ return `${iss.length?`<div class="issues">${issShown.map(i=>`<div class="issue ${i.k}">${ic(i.k==='bad'?'alert':'info',18)}<span>${esc(i.x)}</span>${i.b?`<button class="btn sm" data-a="${i.a}" data-v="${esc(i.v)}">${i.b}</button>`:''}</div>`).join('')}${iss.length>3?`<div class="row g8 issmore"><button class="btn sm gh" data-a="issToggle">${ic(S.issOpen?'up':'down',14)}${S.issOpen?'Show fewer':'Show '+(iss.length-2)+' more problems'}</button>${iss.filter(i=>i.a==='addDep').length>1?`<button class="btn sm" data-a="addAllDeps">${ic('plus',14)}Add all ${iss.filter(i=>i.a==='addDep').length} missing mods</button>`:''}</div>`:''}</div>`:''}
+ ${mFilterBar(list.length,sv,iss,canDrag)}
+ <div class="card flush" id="mlist">${list.map(m=>{const i=minfo(m.modId),o=sv[m.modId],ch=!o||o.on!==m.on||(o.version||'')!==(m.version||''),newer=m.version&&i.version&&i.version!==m.version;
+  return `<div class="mrow ${m.on?'':'off'}" draggable="${canDrag}" data-mid="${m.modId}"><span class="grip" title="${canDrag?'Drag to reorder':'Sorted view: set Sort to Load order to drag'}" style="${canDrag?'':'opacity:.25'}">${ic('grip',16)}</span>
+  <button class="sw" role="switch" aria-checked="${m.on}" aria-label="${esc(m.name)} on" data-a="modTog" data-v="${m.modId}"></button>
+  ${thumb({...i,modId:m.modId})}
+  <div class="mcell"><button class="mname" data-a="openMod" data-v="${m.modId}"><b>${esc(m.name)}${ch?'<span class="chg" title="Changed, not applied yet"></span>':''}</b><span class="dim sm">${esc(i.author||'')}${i.size?' · '+size(i.size):''}</span></button>${(i.deps||[]).length?`<div class="mdeps sm dim" title="Needs ${esc(i.deps.map(d=>d.name).join(', '))}">needs ${i.deps.slice(0,3).map(d=>`<a href="#" data-a="mfByGo" data-v="${d.id}" title="Show every mod that needs ${esc(d.name)}">${esc(d.name)}</a>`).join(', ')}${i.deps.length>3?` <a href="#" data-a="openMod" data-v="${m.modId}">+${i.deps.length-3} more</a>`:''}</div>`:''}</div>
+  <div class="mver">${m.version?`<span class="chip" title="Pinned to this version">${ic('pin',12)}${esc(m.version)}</span>`:`<span class="chip" title="Always downloads the newest version at restart">Latest${i.version?' · '+esc(i.version):''}</span>`}${newer?`<button class="chip rose" data-a="modUpd" data-v="${m.modId}">${ic('download',12)}${esc(i.version)}</button>`:''}</div>
+  <div class="row g4"><button class="btn sm ico gh" data-a="wsOpen" data-v="${m.modId}" title="Open on the Workshop" aria-label="Open ${esc(m.name)} on the Workshop">${ic('ext',16)}</button><button class="btn sm ico gh" data-a="modMove" data-v="${m.modId}" data-d="-1" aria-label="Move ${esc(m.name)} up">${ic('up',16)}</button><button class="btn sm ico gh" data-a="modMove" data-v="${m.modId}" data-d="1" aria-label="Move ${esc(m.name)} down">${ic('down',16)}</button><button class="btn sm ico gh" data-a="modMenu" data-v="${m.modId}" aria-label="More for ${esc(m.name)}">${ic('more',16)}</button></div></div>`}).join('')||`<div class="empty">No mods match these filters. <button class="btn sm" data-a="mfClear">Clear filters</button></div>`}</div>`}
+function mWs(){return `<div class="tb"><label class="srch" style="max-width:560px">${ic('search',16)}<input class="in" id="wq" data-in="wq" placeholder="Search the Arma Reforger Workshop" value="${esc(S.wq)}" aria-label="Search the Workshop"></label><span class="dim sm">${S.ws?num(S.ws.count)+' results':''}</span></div><div class="wsg" id="wsg">${wsCards()}</div>`}
+function wsCards(){if(!S.ws)return `<div class="loading">${ic('restart',16,'spin')}Searching…</div>`;const ids=new Set(S.mods.map(m=>m.modId));
+ return S.ws.rows.length?S.ws.rows.map(c=>{const[a,b,g]=modCol(c.id);return `<div class="wsc" role="button" tabindex="0" data-a="openMod" data-v="${c.id}"><div class="art" style="--a:${a};--b:${b}">${ic(g,44)}${c.thumb?`<img src="${esc(c.thumb)}" alt="" loading="lazy" onerror="this.remove()">`:''}</div><div class="wsb"><b>${esc(c.name)}</b><span class="dim sm">${esc(c.author)}${c.tags.length?' · '+esc(c.tags.slice(0,2).join(', ').toLowerCase()):''}</span><span class="mut sm">${esc(c.summary).slice(0,140)}</span><div class="wsf"><span class="sm mut wst">${ic('star',13)} ${c.rating}% · ${num(c.subs)} subs · ${size(c.size)}</span><span class="row g4 wsa"><button class="btn sm ico gh" data-a="wsOpen" data-v="${c.id}" title="Open on the Workshop" aria-label="Open ${esc(c.name)} on the Workshop">${ic('ext',15)}</button>${ids.has(c.id)?'<span class="chip ok">'+ic('check',12)+'Added</span>':'<span class="chip rose">'+ic('plus',12)+'Add</span>'}</span></div></div></div>`}).join(''):`<div class="empty">Nothing found.</div>`}
+const wsSearch=debounce(async q=>{const r=await call('workshop_search',q,1);if(r.ok){S.ws=r;if($('#wsg'))$('#wsg').innerHTML=wsCards();const c=$('#mbody .tb .dim');if(c)c.textContent=num(r.count)+' results'}},450);
+function mPre(){const cur=JSON.stringify(S.mods.filter(m=>m.on).map(m=>m.modId));return `<div class="tb"><span class="mut">A preset is a saved mod list, shared with the team. Loading one makes a draft you check before applying.</span><div class="grow"></div><button class="btn" data-a="savePreset">${ic('plus',16)}Save current as preset</button></div>
+ ${S.presets.length?`<div class="pset">${S.presets.map((p,pi)=>{const ids=new Set(p.mods.filter(m=>m.on!==false).map(m=>m.modId)),cids=new Set(S.mods.filter(m=>m.on).map(m=>m.modId));const add=[...ids].filter(i=>!cids.has(i)).length,rem=[...cids].filter(i=>!ids.has(i)).length;const same=JSON.stringify(p.mods.filter(m=>m.on!==false).map(m=>m.modId))===cur;
+  return `<section class="card" style="display:flex;flex-direction:column;gap:12px"><div class="row between g8"><h2>${esc(p.name)}</h2>${same?'<span class="chip ok">In use</span>':''}</div><div class="mut sm">Saved by ${esc(p.by||'?')}${p.at?' · '+esc(ago(p.at)):''}</div>
+   <div class="row g6 wrap">${p.mods.slice(0,8).map(m=>thumb({...minfo(m.modId),modId:m.modId},28,7)).join('')}${p.mods.length>8?`<span class="chip">+${p.mods.length-8}</span>`:''}</div>
+   <div class="sm mut">${ids.size} mods${same?'':` · <span style="color:var(--ok)">+${add}</span> <span style="color:var(--rose2)">−${rem}</span> vs now`}</div>
+   <div class="row g8" style="margin-top:auto"><button class="btn sm ${same?'':'pri'}" data-a="loadPreset" data-v="${pi}" ${same?'disabled':''}>Load as draft</button><button class="btn sm gh" data-a="delPreset" data-v="${pi}">${ic('trash',14)}Delete</button></div></section>`}).join('')}</div>`:'<div class="card empty">No presets yet. Save the current list to start.</div>'}`}
+function pbar(){const d=modDiff();if(!d.length)return '';const dl=d.reduce((a,x)=>a+(x.b||0),0);return `<div class="pbar" role="region" aria-label="Unsaved mod changes"><span class="pdot"></span><div class="grow"><b>${d.length} change${d.length>1?'s':''} not applied yet</b><div class="mut sm">${esc(d.slice(0,3).map(x=>x.x).join(' · '))}${d.length>3?' · and more':''}${dl?` · about ${size(dl)} to download`:''}</div></div><button class="btn gh" data-a="discardMods">${ic('undo',16)}Discard</button><button class="btn pri" data-a="reviewMods">Review and apply</button></div>`}
+function refreshMods(){buildAlerts();if(S.view!=='mods'||!$('#mbody')){paint();return}keep(()=>{$('#mbody').innerHTML=S.modTab==='installed'?mInst():S.modTab==='workshop'?mWs():mPre();$('#pbarw').innerHTML=pbar();$('#mstats').innerHTML=mStats()});paint()}
+const setMod=(id,f)=>{S.mods=S.mods.map(m=>m.modId===id?{...m,...f}:m);refreshMods()};
+async function addMod(id,name){if(S.mods.find(m=>m.modId===id)){setMod(id,{on:true});return}let i=S.info[id];if(!i){const r=await call('workshop_mod',id);if(!r.ok)return;i=S.info[id]=r.mod}
+ const miss=(i.deps||[]).filter(d=>!S.mods.find(m=>m.modId===d.id));miss.forEach(d=>S.mods.push({modId:d.id,name:d.name,version:'',on:true}));S.mods.push({modId:id,name:name||i.name,version:'',on:true});
+ if(miss.length)call('workshop_mod',miss[0].id).then(()=>{});toast(`${i.name} added to the draft${miss.length?' with '+miss.map(d=>d.name).join(', '):''}`,{undo:()=>{S.mods=S.mods.filter(m=>m.modId!==id&&!miss.find(d=>d.id===m.modId));refreshMods()}});refreshMods()}
+async function openMod(id){let i=S.info[id];drawer(`<div class="loading">${ic('restart',16,'spin')}Loading from the Workshop…</div>`);if(!i||!i.images){const r=await call('workshop_mod',id);if(!r.ok){closeDrawer();return}i=S.info[id]=r.mod}
+ const m=S.mods.find(x=>x.modId===id);const req=S.mods.filter(x=>(minfo(x.modId).deps||[]).some(d=>d.id===id));const[a,b]=modCol(id);
+ drawer(`<header class="dh artd mdh" style="--a:${a};--b:${b}">${i.thumb?`<img class="bgimg" src="${esc(i.thumb)}" alt="">`:''}${thumb({...i},46,11)}<div class="grow"><h2>${esc(i.name)}</h2><div style="opacity:.85" class="sm">${esc(i.author)} · ${ic('star',12)} ${i.rating}% · ${num(i.subs)} subscribers</div></div><div class="dhb"><button class="btn ico" data-a="modFull" data-v="${id}" title="Full view" aria-label="Open full view">${ic('expand',16)}</button><button class="btn ico" data-a="closeDrawer" title="Close" aria-label="Close">${ic('x',16)}</button></div></header>
+ <div class="bdy cmp">${(i.images||[]).length?`<div class="gstrip">${i.images.slice(0,6).map((g,k)=>`<button class="gth" data-a="lbOpen" data-v="${id}" data-i="${k}" aria-label="View image ${k+1}"><img src="${esc(g.thumb)}" alt="" loading="lazy"></button>`).join('')}${i.images.length>6?`<button class="gth more" data-a="modFull" data-v="${id}">+${i.images.length-6}</button>`:''}</div>`:''}
+  <div class="desc clamp${descOf(i).length<350?' short':''}">${linkify(descOf(i))}</div><button class="btn sm gh more" data-a="modFull" data-v="${id}">${ic('expand',14)}Read more · ${(i.images||[]).length} images</button>
+  <div class="facts"><div><span>Size</span><b>${size(i.size)}</b></div><div><span>Latest</span><b class="mono">${esc(i.version)}</b></div><div><span>Updated</span><b>${esc(ago(i.updated))}</b></div><div><span>Game</span><b class="mono">${esc(i.game_version||'—')}</b></div></div>
+  <div class="idrow"><span class="dim">Workshop ID</span><code>${esc(id)}</code><button class="btn sm ico gh" data-a="copy" data-v="${esc(id)}" title="Copy Workshop ID" aria-label="Copy Workshop ID">${ic('copy',14)}</button></div>
+  ${m?`<div class="fld"><label>Version</label><ul class="plain vers"><li class="${!m.version?'cur':''}"><input type="radio" name="mv" id="mv-latest" data-ch="modVer" data-v="${id}" value="" ${!m.version?'checked':''}><label for="mv-latest" class="grow"><b>Always the newest</b> <span class="dim sm">· downloads updates at each restart</span></label></li>${(i.versions||[]).slice(0,8).map(v=>`<li class="${m.version===v.version?'cur':''}"><input type="radio" name="mv" id="mv-${esc(v.version)}" data-ch="modVer" data-v="${id}" value="${esc(v.version)}" ${m.version===v.version?'checked':''}><label for="mv-${esc(v.version)}" class="grow"><b class="mono">${esc(v.version)}</b> <span class="dim sm">· ${esc(ago(v.date))}</span></label>${v.version===i.version?'<span class="chip ok">Latest</span>':''}</li>`).join('')}</ul><div class="help">Picking a number pins the mod to it.</div></div>`:''}
+  <div class="fld"><label>Needs</label>${(i.deps||[]).length?`<ul class="plain deps">${i.deps.map(d=>{const dm=S.mods.find(x=>x.modId===d.id);return `<li>${thumb({...minfo(d.id),modId:d.id},28,7)}<span class="grow">${esc(d.name)}</span>${dm?dm.on?'<span class="chip ok">On</span>':'<span class="chip bad">Off</span>':'<span class="chip warn">Added with it</span>'}</li>`}).join('')}</ul>`:'<div class="dim sm">Nothing. Works on its own.</div>'}</div>
+  ${req.length?`<div class="fld"><label>Needed by</label><div class="chips">${req.map(r=>`<span class="chip">${esc(r.name)}</span>`).join('')}</div></div>`:''}
+  ${(i.scenarios||[]).length?`<div class="fld"><label>Scenarios it adds</label><div class="chips">${i.scenarios.map(s=>`<span class="chip dusk">${ic('map',12)}${esc(s.name)}</span>`).join('')}</div></div>`:''}
+ </div>
+ <footer><button class="btn gh" data-a="wsOpen" data-v="${id}">${ic('ext',16)}Open in browser</button>${m?`<div class="grow"></div><button class="btn dan" data-a="modDel" data-v="${id}">${ic('trash',16)}Remove</button>`:`<span class="mut sm grow">${(i.deps||[]).filter(d=>!S.mods.find(x=>x.modId===d.id)).length?'Also adds '+esc(i.deps.filter(d=>!S.mods.find(x=>x.modId===d.id)).map(d=>d.name).join(', ')):'No extra mods needed'}</span><button class="btn pri" data-a="addMod" data-v="${id}">${ic('plus',16)}Add to server</button>`}</footer>`)}
+const descOf=i=>{const s=(i.summary||'').trim(),d=(i.description||'').trim();return d&&d!==s?(s&&!d.startsWith(s.slice(0,40))?s+'\n\n':'')+d:s||'No description.'};
+const linkify=t=>esc(t).replace(/https?:\/\/[^\s<>"')\]]+/g,u=>`<a href="#" data-a="openLink" data-v="${u}">${u}</a>`);
+async function modFull(id){closeDrawer();let i=S.info[id];if(!i||!i.images){const r=await call('workshop_mod',id);if(!r.ok)return;i=S.info[id]=r.mod}S.full=id;modal(fullH(id),'mxl');const sc=$('.mxl .mxb');if(sc)sc.scrollTop=0}
+function fullH(id){const i=S.info[id],m=S.mods&&S.mods.find(x=>x.modId===id),req=(S.mods||[]).filter(x=>(minfo(x.modId).deps||[]).some(d=>d.id===id)),imgs=i.images||[],hero=imgs[0],[a,b]=modCol(id);
+ const st=m?(m.on?'<span class="chip ok">'+ic('check',12)+'On this server</span>':'<span class="chip">Turned off</span>'):'';
+ return `<div class="mxhero" style="--a:${a};--b:${b}">${hero?`<img src="${esc(hero.full)}" alt="">`:''}<div class="mxhin"><div class="row g8 wrap">${st}${(i.tags||[]).slice(0,6).map(t=>`<span class="chip">${esc(t)}</span>`).join('')}${i.obsolete?'<span class="chip bad">Obsolete</span>':''}</div>
+   <h2 class="mxt">${esc(i.name)}</h2><div class="mxs">by <b>${esc(i.author)}</b> · ${ic('star',14)} ${i.rating}% (${num(i.ratings)} ratings) · ${num(i.subs)} subscribers · ${size(i.size)}</div>
+   <div class="row g8 wrap" style="margin-top:14px">${m?`<button class="btn dan" data-a="modDel" data-v="${id}">${ic('trash',16)}Remove from server</button>${m.on?'':`<button class="btn pri" data-a="modOnFull" data-v="${id}">Turn on</button>`}`:`<button class="btn pri" data-a="addModFull" data-v="${id}">${ic('plus',16)}Add to server</button>`}<button class="btn" data-a="wsOpen" data-v="${id}">${ic('ext',16)}Open in browser</button><button class="btn" data-a="copy" data-v="${id}">${ic('copy',16)}Copy ID</button></div></div>
+   <button class="btn ico mxx" data-a="closeModal" aria-label="Close">${ic('x')}</button></div>
+ <div class="mxb"><div class="mxmain">
+  ${imgs.length?`<section><h3>Images <span class="dim">${imgs.length}</span></h3><div class="gal">${imgs.map((g,k)=>`<button class="gi ${k===0&&imgs.length>2?'big':''}" data-a="lbOpen" data-v="${id}" data-i="${k}" aria-label="View image ${k+1} of ${imgs.length}"><img src="${esc(g.thumb)}" alt="" loading="lazy"></button>`).join('')}</div></section>`:''}
+  <section><h3>Description</h3><div class="desc">${linkify(descOf(i))}</div></section>
+  ${i.license_text?`<section><details class="lic"><summary>${ic('info',15)}License: ${esc(i.license||'Custom')}</summary><div class="desc sm">${linkify(i.license_text)}</div></details></section>`:''}
+ </div><aside class="mxside">
+  <div class="card mxcard"><h3>Details</h3><dl class="kv2"><dt>Latest version</dt><dd class="mono">${esc(i.version||'—')}</dd><dt>Size</dt><dd>${size(i.size)}</dd><dt>Updated</dt><dd>${esc(ago(i.updated))}</dd><dt>First released</dt><dd>${i.created?esc(dshort(new Date(i.created))+' '+new Date(i.created).getFullYear()):'—'}</dd><dt>Built for game</dt><dd class="mono">${esc(i.game_version||'—')}</dd><dt>License</dt><dd>${esc(i.license||'—')}</dd>${(i.contributors||[]).length?`<dt>Contributors</dt><dd>${i.contributors.map(esc).join(', ')}</dd>`:''}<dt>Workshop ID</dt><dd class="mono sm">${esc(id)}</dd></dl></div>
+  ${m?`<div class="card mxcard"><h3>Version on this server</h3><ul class="plain vers"><li class="${!m.version?'cur':''}"><input type="radio" name="fv" id="fv-latest" data-ch="modVer" data-v="${id}" value="" ${!m.version?'checked':''}><label for="fv-latest" class="grow"><b>Always the newest</b></label></li>${(i.versions||[]).slice(0,10).map(v=>`<li class="${m.version===v.version?'cur':''}"><input type="radio" name="fv" id="fv-${esc(v.version)}" data-ch="modVer" data-v="${id}" value="${esc(v.version)}" ${m.version===v.version?'checked':''}><label for="fv-${esc(v.version)}" class="grow"><b class="mono">${esc(v.version)}</b> <span class="dim sm">· ${esc(ago(v.date))}${v.size?' · '+size(v.size):''}</span></label>${v.version===i.version?'<span class="chip ok">Latest</span>':''}</li>`).join('')}</ul><div class="help">Picking a number pins the mod to it. Changes are a draft until you apply them.</div></div>`
+   :`<div class="card mxcard"><h3>Versions</h3><ul class="plain vlist">${(i.versions||[]).slice(0,8).map(v=>`<li><b class="mono">${esc(v.version)}</b><span class="dim sm">${esc(ago(v.date))}${v.size?' · '+size(v.size):''}</span></li>`).join('')}</ul></div>`}
+  <div class="card mxcard"><h3>Needs</h3>${(i.deps||[]).length?`<ul class="plain deps">${i.deps.map(d=>{const dm=(S.mods||[]).find(x=>x.modId===d.id);return `<li><button class="dlink" data-a="modFullGo" data-v="${d.id}">${thumb({...minfo(d.id),modId:d.id},28,7)}<span class="grow">${esc(d.name)}</span></button>${dm?dm.on?'<span class="chip ok">On</span>':'<span class="chip bad">Off</span>':m?'<span class="chip warn">Missing</span>':'<span class="chip">Added with it</span>'}</li>`}).join('')}</ul>`:'<div class="dim sm">Nothing. Works on its own.</div>'}</div>
+  ${req.length?`<div class="card mxcard"><h3>Needed by</h3><div class="chips">${req.map(r=>`<button class="chip" data-a="modFullGo" data-v="${r.modId}">${esc(r.name)}</button>`).join('')}</div></div>`:''}
+  ${(i.scenarios||[]).length?`<div class="card mxcard"><h3>Scenarios it adds</h3><div class="chips">${i.scenarios.map(x=>`<span class="chip dusk">${ic('map',12)}${esc(x.name)}</span>`).join('')}</div></div>`:''}
+ </aside></div>`}
+function lbShow(){const L=S.lb;if(!L)return;let el=$('#lb');if(!el){el=document.createElement('div');el.id='lb';document.body.appendChild(el)}const g=L.imgs[L.i];
+ el.innerHTML=`<div class="lbov" data-a="lbBg"><button class="btn ico lbx" data-a="lbClose" aria-label="Close">${ic('x')}</button>${L.imgs.length>1?`<button class="lbnav prev" data-a="lbStep" data-d="-1" aria-label="Previous image">${ic('left',26)}</button><button class="lbnav next" data-a="lbStep" data-d="1" aria-label="Next image">${ic('right',26)}</button>`:''}
+  <figure class="lbfig"><img src="${esc(g.full)}" alt="Image ${L.i+1} of ${L.imgs.length}"><figcaption>${L.i+1} / ${L.imgs.length}${g.w?` · ${g.w}×${g.h}`:''}</figcaption></figure>
+  <div class="lbstrip">${L.imgs.map((x,k)=>`<button class="${k===L.i?'on':''}" data-a="lbGo" data-i="${k}" aria-label="Image ${k+1}"><img src="${esc(x.thumb)}" alt="" loading="lazy"></button>`).join('')}</div></div>`;
+ const on=el.querySelector('.lbstrip .on');on&&on.scrollIntoView({block:'nearest',inline:'center'});const n=L.imgs[(L.i+1)%L.imgs.length];if(n)new Image().src=n.full}
+function lbClose(){S.lb=null;const el=$('#lb');if(el)el.remove()}
+function reviewMods(){const d=modDiff(),iss=issues().filter(i=>i.k==='bad');
+ modal(`<header><span class="mi rose">${ic('package',20)}</span><div><h2>Apply mod changes</h2><div class="mut sm">Writes server_config.json and keeps a backup you can restore from Files.</div></div></header>
+ <div class="bdy"><ul class="plain dl">${d.map(x=>`<li><span class="dg ${x.t}">${x.s}</span>${esc(x.x)}</li>`).join('')}</ul>
+  <div class="checks">${iss.length?iss.map(i=>`<div class="bad">${ic('x',16)}${esc(i.x)}</div>`).join(''):`<div class="ok">${ic('check',16)}Every mod has what it needs</div>`}<div class="ok">${ic('check',16)}Config is checked as valid JSON before it's written</div></div>
+  <div class="fld"><label for="mnote">Note for the audit log</label><input class="in" id="mnote" placeholder="e.g. Weekend event mods"></div>
+  <div class="fld"><label>When</label>
+   <label class="radio"><input type="radio" name="when" value="later" checked><span><b>At the next restart</b><span class="dim sm">Saved now; loads whenever the server next restarts</span></span></label>
+   ${S.me.can_control?`<label class="radio"><input type="radio" name="when" value="now"><span><b>Restart now</b><span class="dim sm"><span data-live="players"></span> players are disconnected straight away</span></span></label>`:''}</div></div>
+ <footer><button class="btn gh" data-a="closeModal">Back</button><button class="btn pri" data-a="applyMods" ${iss.length?'disabled title="Fix the problems first"':''}>Apply changes</button></footer>`,'wide');paint()}
+
+/* ================= CONFIG ================= */
+const CF2={name:'game.name',password:'game.password',maxPlayers:'game.maxPlayers',visible:'game.visible',crossPlatform:'game.crossPlatform',scenario:'game.scenarioId',viewDist:'game.gameProperties.serverMaxViewDistance',netDist:'game.gameProperties.networkViewDistance',noThird:'game.gameProperties.disableThirdPerson',fastVal:'game.gameProperties.fastValidation',battleye:'game.gameProperties.battlEye',lobbySync:'operating.lobbyPlayerSynchronise',saveTime:'operating.playerSaveTime',aiLimit:'operating.aiLimit',platforms:'game.supportedPlatforms',admins:'game.admins'};
+async function loadCfg(){const r=await call('config_form');if(!r.ok){if(S.view==='config')$('#main').innerHTML=`<div class="card empty">${esc(r.error)}</div>`;return}S.cfg=r;S.cfgVals=JSON.parse(JSON.stringify(r.values));if(S.view==='config')render()}
+const cv=k=>S.cfgVals[CF2[k]];const cs=k=>S.cfg.values[CF2[k]];
+const cfgKeys=()=>S.cfg?Object.keys(CF2).filter(k=>JSON.stringify(cv(k)??null)!==JSON.stringify(cs(k)??null)):[];
+const cg=k=>cfgKeys().includes(k)?'cg':'';
+const fT=(k,l,h='',o={})=>`<div class="fld ${cg(k)}" data-k="${k}"><label for="cf-${k}">${l}<span class="cd"></span></label><input class="in" id="cf-${k}" data-in="cf" data-k="${k}" ${o.type?`type="${o.type}" min="${o.min}" max="${o.max}"`:''} value="${esc(cv(k)??'')}" placeholder="${o.ph||''}">${h?`<div class="help">${h}</div>`:''}</div>`;
+const fS=(k,l,h)=>`<div class="fsw ${cg(k)}" data-k="${k}"><div><div class="fl">${l}<span class="cd"></span></div><div class="help">${h}</div></div><button class="sw" role="switch" aria-checked="${!!cv(k)}" aria-label="${l}" data-a="cfSw" data-k="${k}"></button></div>`;
+const fR=(k,l,min,max,st,h)=>`<div class="fld ${cg(k)}" data-k="${k}"><div class="row between"><label for="cf-${k}">${l}<span class="cd"></span></label><b class="mono" id="rv-${k}">${cv(k)??'—'} m</b></div><input type="range" id="cf-${k}" min="${min}" max="${max}" step="${st}" value="${cv(k)??min}" data-in="cfr" data-k="${k}"><div class="help">${h}</div></div>`;
+function vConfig(){return `
+ <div class="ph"><div class="grow"><h1>Server config</h1><div class="sub row wrap g8"><span class="mono">server_config.json</span><span class="dim sm">Saving locks the file for a moment, keeps a backup and writes it. Changes apply at the next restart.</span></div></div>
+  <div class="row wrap g8"><button class="btn" data-a="cfgJson">${ic('file',16)}Edit as JSON</button><button class="btn" data-a="cfgHist">${ic('history',16)}Backups</button></div></div>
+ ${!S.cfg?`<div class="loading">${ic('restart',16,'spin')}Reading the config…</div>`:cfgForm()}
+ <div id="cbarw">${cbar()}</div>`}
+function scenOptions(){const list=[];const seen=new Set();(S.mods||[]).filter(m=>m.on).forEach(m=>(minfo(m.modId).scenarios||[]).forEach(s=>{if(s.id&&!seen.has(s.id)){seen.add(s.id);list.push([s.id,s.name,m.name])}}));const cur=cv('scenario');if(cur&&!seen.has(cur))list.unshift([cur,cur.replace(/^\{[^}]+\}/,''),'current']);return list}
+function cfgForm(){const plats=cv('platforms')||[];return `<div class="cfgg">
+ <section class="card sec"><h2>${ic('server',18)}Server listing</h2>
+  ${fT('name','Server name','Shown in the server browser.')}
+  <div class="two">${fT('maxPlayers','Max players','1 to 128.',{type:'number',min:1,max:128})}${fT('password','Join password','Leave empty for a public server.',{ph:'None'})}</div>
+  ${fS('visible','Show in the server browser','Off means players join by IP only.')}
+  ${fS('crossPlatform','Cross-platform play','Let console players join.')}
+  <div class="row wrap g16 sm ${cg('platforms')}" data-k="platforms" style="margin-top:-6px">${[['PLATFORM_PC','PC'],['PLATFORM_XBL','Xbox'],['PLATFORM_PSN','PlayStation']].map(([k,l])=>`<label class="row g8"><input type="checkbox" data-ch="plat" value="${k}" ${plats.includes(k)?'checked':''}>${l}</label>`).join('')}<span class="cd"></span></div>
+ </section>
+ <section class="card sec"><h2>${ic('map',18)}Scenario & view</h2>
+  <div class="fld ${cg('scenario')}" data-k="scenario"><label for="cf-scenario">Scenario<span class="cd"></span></label><select class="in" id="cf-scenario" data-ch="cfs" data-k="scenario">${scenOptions().map(s=>`<option value="${esc(s[0])}" ${cv('scenario')===s[0]?'selected':''}>${esc(s[1])} — ${esc(s[2])}</option>`).join('')}</select><div class="help">${S.mods?'Scenarios from turned-on mods. Base-game scenarios need their ID pasted in the JSON view.':'Loading the mods\' scenarios…'}</div></div>
+  ${fR('viewDist','View distance',500,10000,250,'How far players can see. Higher costs server performance.')}
+  ${fR('netDist','Network view distance',500,5000,250,'How far other players and vehicles are sent to each player.')}
+ </section>
+ <section class="card sec"><h2>${ic('key',18)}Access</h2>
+  <div class="fld ${cg('admins')}" data-k="admins"><label>In-game admins (no password needed)<span class="cd"></span></label><ul class="plain adm">${(cv('admins')||[]).map(id=>{const n=(S.cfg.admins.find(a=>a.id===id)||{}).name||(S.players.find(p=>p.identity===id)||{}).name||'';return `<li>${av(n||'?',28)}<div class="grow"><b style="font-weight:500">${esc(n||'Unknown name')}</b><div class="dim mono" style="font-size:12.5px">${esc(id)}</div></div><button class="btn sm ico gh" data-a="admRm" data-v="${esc(id)}" aria-label="Remove from admins">${ic('x',15)}</button></li>`}).join('')||'<li class="dim">Nobody yet.</li>'}</ul><button class="btn sm" style="align-self:flex-start" data-a="admAdd">${ic('plus',15)}Add from players online</button><div class="help">These Identity IDs get admin with #login. Team members are added and removed here automatically.</div></div>
+  ${[['admin','Admin password',S.cfg.has_password_admin],['rcon','RCON password',S.cfg.has_rcon]].map(([k,l,has])=>`<div class="fld"><label>${l}</label><div class="pw"><input class="in mono" id="pw-${k}" type="password" value="${has?'••••••••••••':''}" readonly aria-label="${l}"><button class="btn ico" data-a="pwEye" data-v="${k}" aria-label="Show password">${ic('eye',17)}</button>${isOwner()?`<button class="btn" data-a="pwRot" data-v="${k}">${ic('restart',16)}New</button>`:''}</div></div>`).join('')}
+ </section>
+ <section class="card sec"><h2>${ic('sliders',18)}Gameplay & performance</h2>
+  ${fS('noThird','First person only','Turns off the third-person camera for everyone.')}
+  ${fS('battleye','BattlEye anti-cheat','Leave on for public servers.')}
+  ${fS('fastVal','Fast validation','Quicker joins; recommended.')}
+  ${fS('lobbySync','Sync lobby players','Keeps the player list in sync before spawning.')}
+  <div class="two">${fT('aiLimit','AI limit','-1 means no limit.',{type:'number',min:-1,max:500})}${fT('saveTime','Save players every (s)','How often progress is saved.',{type:'number',min:30,max:3600})}</div>
+ </section>
+ <section class="card sec"><h2>${ic('net',18)}Network</h2><div class="ro"><div><span>Game port</span><b>${esc(S.cfg.ports.game||'—')}</b></div><div><span>Query (A2S)</span><b>${esc(S.cfg.ports.a2s||'—')}</b></div><div><span>RCON</span><b>${esc(S.cfg.ports.rcon||'—')}</b></div></div><div class="help">Set by your host.</div></section></div>`}
+function cbar(){const k=cfgKeys();if(!k.length)return '';return `<div class="pbar"><span class="pdot"></span><div class="grow"><b>${k.length} unsaved change${k.length>1?'s':''}</b><div class="mut sm">Applies at the next restart.</div></div><button class="btn gh" data-a="cfgDiscard">${ic('undo',16)}Discard</button><button class="btn pri" data-a="cfgReview">Review and save</button></div>`}
+function cfgMark(){$$('[data-k]').forEach(el=>{if(/fld|fsw|row/.test(el.className))el.classList.toggle('cg',cfgKeys().includes(el.dataset.k))});$('#cbarw').innerHTML=cbar()}
+const cfgVal=k=>({maxPlayers:1,viewDist:1,netDist:1,saveTime:1,aiLimit:1})[k];
+function lineDiff(a,b){a=a.split('\n');b=b.split('\n');if(a.length*b.length>4e6)return[['c','(too large to compare)']];const n=a.length,m=b.length,L=Array.from({length:n+1},()=>new Uint16Array(m+1));for(let i=n-1;i>=0;i--)for(let j=m-1;j>=0;j--)L[i][j]=a[i]===b[j]?L[i+1][j+1]+1:Math.max(L[i+1][j],L[i][j+1]);
+ const out=[];let i=0,j=0;while(i<n&&j<m){if(a[i]===b[j]){out.push(['c',a[i]]);i++;j++}else if(L[i+1][j]>=L[i][j+1])out.push(['d',a[i++]]);else out.push(['a',b[j++]])}while(i<n)out.push(['d',a[i++]]);while(j<m)out.push(['a',b[j++]]);
+ const keep=out.map((x,k)=>x[0]!=='c'||out.slice(Math.max(0,k-2),k+3).some(y=>y[0]!=='c'));const res=[];let gap=false;out.forEach((x,k)=>{if(keep[k]){res.push(x);gap=false}else if(!gap){res.push(['c','…']);gap=true}});return res}
+const diffH=d=>`<pre class="diff">${d.map(([k,t])=>`<div class="${k}">${k==='a'?'+ ':k==='d'?'- ':'  '}${esc(t)}</div>`).join('')}</pre>`;
+const mask=t=>t.replace(/("(?:password|passwordAdmin)"\s*:\s*")[^"]*(")/gi,'$1(hidden)$2');
+/* ================= FILES ================= */
+const ROOT='74.63.225.58_2000';
+const SRV_CFG=ROOT+'/server_config.json';
+const FX=S.fx={path:ROOT,rows:null,tree:{[ROOT]:{open:true,rows:null}},sort:'name',dir:1,q:'',tabs:[],active:-1};
+const base=p=>p.split('/').pop();
+const parent=p=>p.slice(0,p.lastIndexOf('/'))||ROOT;
+const extOf=n=>{const m=/\.([^.\/]+)$/.exec(n);return m?m[1].toLowerCase():''};
+const LANG={json:'json',jsonc:'json',c:'csharp',cpp:'cpp',h:'cpp',conf:'cpp',et:'cpp',layout:'cpp',meta:'cpp',ini:'ini',cfg:'ini',properties:'ini',toml:'ini',xml:'xml',yml:'yaml',yaml:'yaml',md:'markdown',sh:'shell',bat:'bat',cmd:'bat',ps1:'powershell',js:'javascript',log:'rlog',txt:'plaintext'};
+const LANGNAME={json:'JSON',csharp:'Enforce Script',cpp:'Enfusion config',ini:'INI',xml:'XML',yaml:'YAML',markdown:'Markdown',shell:'Shell',bat:'Batch',powershell:'PowerShell',javascript:'JavaScript',rlog:'Log',plaintext:'Plain text'};
+const EXTC={json:'var(--warn)',c:'var(--info)',conf:'var(--dusk)',et:'var(--dusk)',layout:'var(--dusk)',log:'var(--dim)',txt:'var(--dim)',xml:'var(--ok)',cfg:'var(--rose)',ini:'var(--rose)',md:'var(--info)'};
+const langOf=n=>LANG[extOf(n)]||'plaintext';
+const fileIc=(f,s=16)=>f.dir?`<span class="fic" style="color:var(--warn)">${ic('folder',s)}</span>`:`<span class="fic" style="color:${EXTC[extOf(f.name)]||'var(--mut)'}">${ic('file',s)}</span>`;
+const readonlyPath=p=>p===ROOT+'/panel'||p.startsWith(ROOT+'/panel/');
+
+/* ---- Monaco ---- */
+let MONP=null,ED=null,HOST=null;
+function monaco(){if(MONP)return MONP;MONP=new Promise((res,rej)=>{const s=document.createElement('script');s.src='vendor/monaco/vs/loader.js';s.onerror=()=>rej(new Error('Editor files missing'));
+ s.onload=()=>{const vs=new URL('vendor/monaco/vs',location.href).href;window.require.config({paths:{vs}});
+  window.MonacoEnvironment={getWorkerUrl:()=>URL.createObjectURL(new Blob([`self.MonacoEnvironment={baseUrl:'${vs}/../'};importScripts('${vs}/base/worker/workerMain.js');`],{type:'text/javascript'}))};
+  window.require(['vs/editor/editor.main'],()=>{setupMonaco(window.monaco);res(window.monaco)},e=>rej(e))};document.head.appendChild(s)});return MONP}
+function setupMonaco(m){
+ monTheme(m);
+ m.languages.register({id:'rlog'});
+ m.languages.setMonarchTokensProvider('rlog',{tokenizer:{root:[[/^\d\d:\d\d:\d\d(\.\d+)?/,'log.time'],[/\(E\).*$/,'log.err'],[/\(W\).*$/,'log.warn'],[/\b(ERROR|Error|error|FATAL|failed|Failed)\b.*$/,'log.err'],[/\b(WARNING|Warning)\b/,'log.warn'],[/\b[A-Z][A-Z_]{2,}\b(?=\s*(\(\w\))?\s*:)/,'log.tag'],[/"[^"]*"/,'string'],[/\b\d+(\.\d+)?\b/,'number']]}});
+ m.languages.json.jsonDefaults.setDiagnosticsOptions({validate:true,allowComments:false,trailingCommas:'error'});
+ HOST=document.createElement('div');HOST.id='mhost';
+ ED=m.editor.create(HOST,{theme:'reforger',automaticLayout:true,fontFamily:"'JetBrains Mono',Consolas,monospace",fontSize:13.5,lineHeight:21,fontLigatures:true,minimap:{enabled:true,renderCharacters:false,scale:1},
+  tabSize:2,insertSpaces:true,detectIndentation:true,renderWhitespace:'selection',bracketPairColorization:{enabled:true},guides:{bracketPairs:'active',indentation:true},smoothScrolling:true,cursorBlinking:'smooth',
+  cursorSmoothCaretAnimation:'on',scrollBeyondLastLine:false,stickyScroll:{enabled:true},padding:{top:10,bottom:10},fixedOverflowWidgets:true,mouseWheelZoom:true,linkedEditing:true,folding:true,showFoldingControls:'mouseover',
+  renderLineHighlight:'all',roundedSelection:true,contextmenu:true,'semanticHighlighting.enabled':false});
+ ED.addCommand(m.KeyMod.CtrlCmd|m.KeyCode.KeyS,()=>saveTab());
+ ED.addCommand(m.KeyMod.CtrlCmd|m.KeyCode.KeyW,()=>closeTab(FX.active));
+ ED.onDidChangeModelContent(()=>{dirtyMarks();stat()});ED.onDidChangeCursorSelection(()=>stat());ED.onDidChangeModel(()=>stat());
+ m.editor.onDidChangeMarkers(()=>stat());
+}
+const curTab=()=>FX.tabs[FX.active]||null;
+const isDirty=t=>t&&t.model&&t.model.getAlternativeVersionId()!==t.savedVer;
+function dirtyMarks(){FX.tabs.forEach((t,i)=>{const el=$(`.ftab[data-i="${i}"]`);if(el)el.classList.toggle('dirty',!!isDirty(t))});const t=curTab(),b=$('#fxsave');if(b&&t)b.disabled=!isDirty(t)||!!t.locked_by||t.lost}
+function stat(){const el=$('#fxstat'),t=curTab();if(!el||!t||!t.model||!ED)return;const p=ED.getPosition()||{lineNumber:1,column:1},sel=ED.getSelection(),selN=sel?t.model.getValueInRange(sel).length:0;
+ const mk=window.monaco.editor.getModelMarkers({resource:t.model.uri}),er=mk.filter(x=>x.severity>=8).length,wa=mk.filter(x=>x.severity===4).length,o=t.model.getOptions();
+ el.innerHTML=`<span>${er||wa?`<button class="sbtn ${er?'bad':'warn'}" data-a="fxProblems">${ic('alert',13)}${er} error${er===1?'':'s'}${wa?`, ${wa} warning${wa===1?'':'s'}`:''}</button>`:t.lang==='json'?`<span style="color:var(--ok)">${ic('check',13)} Valid JSON</span>`:''}</span><span class="grow"></span>
+  <span>Ln ${p.lineNumber}, Col ${p.column}${selN?` (${selN} selected)`:''}</span><span>${o.insertSpaces?'Spaces':'Tabs'}: ${o.tabSize}</span><span>UTF-8</span><span>${LANGNAME[t.lang]||t.lang}</span><span>${size(new Blob([t.model.getValue()]).size)}</span>`}
+
+/* ---- data ---- */
+async function fxList(path,quiet){const r=quiet?await api('list_dir',path):await call('list_dir',path);if(!r.ok)return null;FX.tree[path]=Object.assign(FX.tree[path]||{open:false},{rows:r.rows});return r.rows}
+async function cd(p){p=p||ROOT;FX.path=p;FX.q='';FX.active=-1;FX.rows=null;let a=p;while(a.length>=ROOT.length){(FX.tree[a]=FX.tree[a]||{rows:null}).open=true;if(a===ROOT)break;a=parent(a)}
+ if(S.view==='files')renderFx();FX.rows=await fxList(p);for(let x=p;x!==ROOT;x=parent(x)){const px=parent(x);if(!FX.tree[px].rows)await fxList(px,true)}if(S.view==='files')renderFx()}
+async function liveFiles(){if(document.hidden)return;const r=await api('list_dir',FX.path);if(r.ok&&JSON.stringify(r.rows)!==JSON.stringify(FX.rows)){FX.rows=r.rows;FX.tree[FX.path]=Object.assign(FX.tree[FX.path]||{open:true},{rows:r.rows});if(S.view==='files'){const l=$('#fxlist');if(l&&FX.active<0)l.innerHTML=listH();const t=$('#fxtree');if(t)t.innerHTML=treeH(ROOT,0)}}}
+
+/* ---- view ---- */
+function vFiles(){return `
+ <div class="ph"><div class="grow"><h1>Files</h1><div class="sub row wrap g8"><span class="chip ok"><span class="dot"></span>SFTP</span><span class="dim sm">74.63.225.58:8822 · server key checked on every connect · every save keeps a backup</span></div></div>
+  <div class="row wrap g8"><button class="btn" data-a="fxNew" data-v="file">${ic('plus',16)}New file</button><button class="btn" data-a="fxNew" data-v="folder">${ic('folder',16)}New folder</button><button class="btn" data-a="fxUpload">${ic('upload',16)}Upload</button><button class="btn" data-a="fxTrash">${ic('trash',16)}Trash</button></div></div>
+ <div class="fx"><aside class="card flush fxside"><div class="fxh">Explorer<button class="btn sm ico gh" data-a="fxCollapse" title="Collapse all" aria-label="Collapse all">${ic('up',15)}</button></div><div class="fxtree" id="fxtree" role="tree">${treeH(ROOT,0)}</div></aside>
+ <section class="card flush fxmain" id="fxmain">${mainH()}</section></div>`}
+function renderFx(){if(S.view!=='files')return;const m=$('#fxmain');if(!m){render();return}saveVS();m.innerHTML=mainH();const t=$('#fxtree');if(t)t.innerHTML=treeH(ROOT,0);mountEd()}
+function treeH(path,d){const n=FX.tree[path];if(!n||!n.open)return '';if(!n.rows)return `<div class="tnode dim" style="--d:${d}">${ic('restart',13,'spin')}Loading…</div>`;
+ const act=curTab()?curTab().path:FX.path;
+ return n.rows.map(f=>{const p=path+'/'+f.name,open=f.dir&&FX.tree[p]&&FX.tree[p].open,dirty=FX.tabs.some(t=>t.path===p&&isDirty(t)),lk=S.locks.find(l=>l.file===p);
+  return `<button class="tnode ${act===p?'on':''}" style="--d:${d}" role="treeitem" ${f.dir?`aria-expanded="${!!open}"`:''} data-a="${f.dir?'fxTree':'fxOpen'}" data-v="${esc(p)}" data-ctx="${esc(p)}" data-dir="${f.dir?1:0}" title="${esc(p)}"><span class="car">${f.dir?ic(open?'down':'right',13):''}</span>${fileIc(f,15)}<span class="tn">${esc(f.name)}</span>${lk?ic('lock',12,'lk'):''}${dirty?'<span class="dd"></span>':''}</button>${open?treeH(p,d+1):''}`}).join('')||`<div class="tnode dim" style="--d:${d}">Empty</div>`}
+function tabsH(){return `<div class="fxtabs" role="tablist"><button class="ftab ${FX.active<0?'on':''}" data-a="fxTab" data-i="-1" role="tab">${ic('folder',14)}<span>${esc(base(FX.path))}</span></button>${FX.tabs.map((t,i)=>`<div class="ftab ${FX.active===i?'on':''} ${isDirty(t)?'dirty':''}" data-a="fxTab" data-i="${i}" role="tab" title="${esc(t.path)}">${fileIc({name:t.path},14)}<span>${esc(base(t.path))}</span>${t.locked_by||t.lost?ic('lock',12,'lk'):''}<button class="tx" data-a="fxClose" data-i="${i}" aria-label="Close ${esc(base(t.path))}">${ic('x',13)}</button></div>`).join('')}</div>`}
+function mainH(){return tabsH()+(FX.active<0?browseH():edH())}
+function crumbsFx(p,file){const rel=p.slice(ROOT.length+1),parts=rel?rel.split('/'):[];return `<button data-a="cd" data-v="${ROOT}">${ic('server',14)}${ROOT}</button>${parts.map((x,i)=>{const pp=ROOT+'/'+parts.slice(0,i+1).join('/'),last=i===parts.length-1;return `${ic('right',13,'dim')}${last&&file?`<span class="cur">${esc(x)}</span>`:`<button data-a="cd" data-v="${esc(pp)}">${esc(x)}</button>`}`}).join('')}`}
+function browseH(){return `<div class="fxbar"><div class="crumbs fxcr">${crumbsFx(FX.path)}</div><label class="srch fxq">${ic('search',15)}<input class="in" id="fxq" data-in="fxq" placeholder="Filter this folder" value="${esc(FX.q)}" aria-label="Filter this folder"></label></div>
+ <div class="fxlist" id="fxlist">${listH()}</div>`}
+function sortRows(rows){const k=FX.sort,d=FX.dir;return rows.slice().sort((a,b)=>(b.dir-a.dir)||(k==='size'?(a.size-b.size)*d:k==='mtime'?(a.mtime-b.mtime)*d:a.name.localeCompare(b.name,undefined,{numeric:true,sensitivity:'base'})*d))}
+const th=(k,l)=>`<th><button class="thb ${FX.sort===k?'on':''}" data-a="fxSort" data-v="${k}">${l}${FX.sort===k?ic(FX.dir>0?'up':'down',13):''}</button></th>`;
+function listH(){if(!FX.rows)return `<div class="loading">${ic('restart',16,'spin')}Loading…</div>`;const q=FX.q.trim().toLowerCase();const rows=sortRows(FX.rows.filter(f=>!q||f.name.toLowerCase().includes(q)));
+ const up=FX.path!==ROOT?`<tr class="click" data-a="cd" data-v="${esc(parent(FX.path))}"><td colspan="4"><span class="fname">${ic('up',16)}<span class="mut">..</span></span></td></tr>`:'';
+ return `<table class="t fxt"><thead><tr>${th('name','Name')}${th('size','Size')}${th('mtime','Changed')}<th class="acts"><span class="sr">Actions</span></th></tr></thead><tbody>${up}${rows.map(f=>{const p=FX.path+'/'+f.name,lk=S.locks.find(l=>l.file===p);
+  return `<tr class="click" data-a="${f.dir?'cd':'fxOpen'}" data-v="${esc(p)}" data-ctx="${esc(p)}" data-dir="${f.dir?1:0}"><td><span class="fname">${fileIc(f,17)}<span>${esc(f.name)}</span>${lk?` <span class="chip warn">${ic('lock',11)}${esc(lk.user)}</span>`:''}${FX.tabs.some(t=>t.path===p)?' <span class="chip">Open</span>':''}</span></td><td class="mut mono sm">${f.dir?'':size(f.size)}</td><td class="mut sm" title="${f.mtime?new Date(f.mtime*1e3).toLocaleString():''}">${f.mtime?esc(ago(new Date(f.mtime*1e3).toISOString())):''}</td><td class="acts"><button class="btn sm ico gh" data-a="fxMenu" data-v="${esc(p)}" data-dir="${f.dir?1:0}" aria-label="More for ${esc(f.name)}">${ic('more',16)}</button></td></tr>`}).join('')||`<tr><td colspan="4"><div class="empty">${q?'Nothing matches.':'Empty folder.'}</div></td></tr>`}</tbody></table>`}
+function edH(){const t=curTab();if(t.loading)return `<div class="loading" style="flex:1">${ic('restart',16,'spin')}Opening ${esc(base(t.path))}…</div>`;
+ return `<div class="fxbar"><div class="crumbs fxcr">${crumbsFx(t.path,true)}</div><div class="row g6 fxacts">
+  <button class="btn sm gh" data-a="fxAct" data-v="actions.find" title="Find (Ctrl F)">${ic('search',15)}Find</button><button class="btn sm gh" data-a="fxAct" data-v="editor.action.startFindReplaceAction" title="Replace (Ctrl H)">Replace</button>
+  ${t.lang==='json'?`<button class="btn sm gh" data-a="fxAct" data-v="editor.action.formatDocument" title="Format (Shift Alt F)">Format</button>`:''}<button class="btn sm gh" data-a="fxWrap" title="Word wrap (Alt Z)">Wrap</button>
+  <button class="btn sm gh" data-a="fxDiff">Compare</button><button class="btn sm gh" data-a="fxHist">${ic('history',15)}Backups</button><button class="btn sm gh ico" data-a="fxMenu" data-v="${esc(t.path)}" data-dir="0" aria-label="More">${ic('more',16)}</button>
+  ${t.path===SRV_CFG?`<button class="btn sm" data-a="go" data-v="config">Form view</button>`:''}</div></div>
+ ${t.locked_by?`<div class="lockb fxlock">${ic('lock',17)}<span class="grow"><b>${esc(t.locked_by)}</b> has this file open, so it's read-only for you. Saving is blocked so nobody's work is lost.</span><button class="btn sm dan" data-a="takeOver">Take over</button></div>`:t.lost?`<div class="lockb fxlock">${ic('lock',17)}<span class="grow">Someone took over this file. Your edits are still here: copy them, then reopen the file.</span></div>`:readonlyPath(t.path)?`<div class="lockb fxlock" style="--c:var(--dusk)">${ic('info',17)}<span class="grow">Shared panel data. Read it here; the panel manages these files itself.</span></div>`:''}
+ <div class="fxed" id="mslot"></div>
+ <div class="fxfoot"><div class="fxstat" id="fxstat"></div><input class="in fxnote" id="fxnote" placeholder="Change note for the audit log (optional)" ${t.locked_by||t.lost?'disabled':''} value="${esc(t.note||'')}" data-in="fxnote"><button class="btn sm pri" id="fxsave" data-a="fxSave" ${isDirty(t)&&!t.locked_by&&!t.lost?'':'disabled'}>Save <kbd>Ctrl S</kbd></button></div>`}
+function saveVS(){const t=curTab();if(ED&&t&&t.model&&ED.getModel()===t.model)t.vs=ED.saveViewState()}
+async function mountEd(){const t=curTab(),slot=$('#mslot');if(!t||!slot||t.loading)return;try{await monaco()}catch(e){slot.innerHTML=`<div class="empty">Couldn't load the editor: ${esc(e.message||e)}</div>`;return}
+ if(curTab()!==t||!$('#mslot'))return;$('#mslot').appendChild(HOST);if(ED.getModel()!==t.model)ED.setModel(t.model);if(t.vs)ED.restoreViewState(t.vs);ED.updateOptions({readOnly:!!(t.locked_by||t.lost||readonlyPath(t.path))});ED.layout();ED.focus();stat();dirtyMarks()}
+
+/* ---- tabs ---- */
+let renewT=null;
+function renewAll(){clearInterval(renewT);renewT=setInterval(async()=>{for(const t of FX.tabs){if(t.loading||t.locked_by||t.lost||readonlyPath(t.path))continue;const r=await api('renew_lock',t.path);if(r.ok&&!r.held){t.lost=true;toast(`Someone took over ${base(t.path)}. Your edits are kept: copy them, then reopen it.`,{k:'bad'});if(S.view==='files'&&curTab()===t)renderFx()}}},20000)}
+async function openFile(path,take){let i=FX.tabs.findIndex(t=>t.path===path);
+ if(i>=0&&!take){FX.active=i;if(S.view!=='files')go('files');else renderFx();return}
+ if(i<0){FX.tabs.push({path,loading:true});i=FX.tabs.length-1}else{FX.tabs[i].loading=true}FX.active=i;
+ if(S.view!=='files'){S.view='files';try{history.replaceState(null,'','#files')}catch(e){}render()}else renderFx();
+ const [r,m]=await Promise.all([call('open_file',path,!!take),monaco().catch(()=>null)]);const ti=FX.tabs.findIndex(t=>t.path===path);
+ if(!r.ok||!m){if(ti>=0){const old=FX.tabs[ti];if(old.model)old.loading=false;else{FX.tabs.splice(ti,1);if(FX.active>=FX.tabs.length)FX.active=FX.tabs.length-1}}renderFx();return}
+ const t=FX.tabs[ti],lang=langOf(path);if(t.model){t.model.setValue(r.text)}else{t.model=m.editor.createModel(r.text,lang==='rlog'?'rlog':lang,m.Uri.parse('file:///'+encodeURI(path)+'?'+Date.now()))}
+ Object.assign(t,{loading:false,lang,fp:r.fp,locked_by:readonlyPath(path)?null:r.locked_by,orig:r.text,lost:false,savedVer:t.model.getAlternativeVersionId()});if(readonlyPath(path)&&!r.locked_by)api('close_file',path);
+ renewAll();if(S.view==='files'&&curTab()===t)renderFx()}
+function closeTab(i,force){const t=FX.tabs[i];if(!t)return;
+ if(!force&&isDirty(t)){modal(`<header><span class="mi warn">${ic('alert',20)}</span><div><h2>Close ${esc(base(t.path))} without saving?</h2><div class="mut sm">Your unsaved changes to this file are lost.</div></div></header><footer><button class="btn gh" data-a="closeModal">Keep editing</button><button class="btn dan solid" data-a="fxCloseForce" data-i="${i}">Close without saving</button></footer>`);return}
+ if(!t.loading&&!t.locked_by&&!t.lost&&!readonlyPath(t.path))api('close_file',t.path);if(t.model)t.model.dispose();FX.tabs.splice(i,1);
+ if(FX.active>=i)FX.active=FX.active===i?Math.min(i,FX.tabs.length-1):FX.active-1;if(!FX.tabs.length){FX.active=-1;clearInterval(renewT)}if(FX.active<0&&!FX.rows)cd(FX.path);renderFx()}
+async function closeAllTabs(){clearInterval(renewT);for(const t of FX.tabs)if(!t.loading&&!t.locked_by&&!t.lost&&!readonlyPath(t.path))await api('close_file',t.path)}
+async function saveTab(){const t=curTab();if(!t||!isDirty(t)||t.locked_by||t.lost)return;const note=($('#fxnote')?.value||'').trim(),text=t.model.getValue(),ver=t.model.getAlternativeVersionId();
+ if(t.lang==='json'&&window.monaco.editor.getModelMarkers({resource:t.model.uri}).some(x=>x.severity>=8)){toast('Fix the JSON errors first (see the red marks). Nothing was saved.',{k:'bad'});return}
+ const b=$('#fxsave');if(b){b.disabled=true;b.textContent='Saving…'}const r=await call('save_file',t.path,text,t.fp,note);
+ if(r.ok){t.fp=r.fp;t.orig=text;t.savedVer=ver;t.note='';const n=$('#fxnote');if(n)n.value='';toast(`${base(t.path)} saved · backup kept`);if(t.path===SRV_CFG)S.cfg=null;fxList(parent(t.path),true).then(()=>{if(parent(t.path)===FX.path)FX.rows=FX.tree[FX.path].rows})}
+ if(b){b.innerHTML='Save <kbd>Ctrl S</kbd>'}dirtyMarks()}
+
+/* ---- diff views (Monaco diff editor in a modal) ---- */
+let DIFF=null;
+async function diffModal(title,sub,origText,modModel,lang,foot=''){const m=await monaco();modal(`<header><span class="mi dusk">${ic('file',20)}</span><div class="grow"><h2>${title}</h2><div class="mut sm">${sub}</div></div><div class="seg" role="group"><button class="on" data-a="dfMode" data-v="1">Side by side</button><button data-a="dfMode" data-v="0">Inline</button></div></header><div class="dslot" id="dslot"></div><footer>${foot}<button class="btn pri" data-a="closeModal">Close</button></footer>`,'xwide');
+ const o=m.editor.createModel(origText,lang==='rlog'?'rlog':lang);DIFF={o,ed:m.editor.createDiffEditor($('#dslot'),{theme:'reforger',automaticLayout:true,readOnly:true,originalEditable:false,renderSideBySide:true,fontFamily:"'JetBrains Mono',Consolas,monospace",fontSize:13,minimap:{enabled:false},scrollBeyondLastLine:false,renderOverviewRuler:true,ignoreTrimWhitespace:false,hideUnchangedRegions:{enabled:true}})};
+ DIFF.ed.setModel({original:o,modified:modModel})}
+function disposeDiff(){if(DIFF){DIFF.ed.setModel(null);DIFF.ed.dispose();DIFF.o.dispose();if(DIFF.tmp)DIFF.tmp.dispose();DIFF=null}}
+async function backupsDrawer(path){drawer(`<div class="loading">${ic('restart',16,'spin')}Loading backups…</div>`);const r=await call('list_backups',path);if(!r.ok){closeDrawer();return}
+ drawer(`<header class="dh"><span class="mi dusk">${ic('history',20)}</span><div class="grow"><h2>Backups</h2><div class="dim sm mono">${esc(base(path))}</div></div><button class="btn ico gh" data-a="closeDrawer" aria-label="Close">${ic('x')}</button></header><div class="bdy">${r.rows.length?`<div class="mut sm">A copy is kept before every save. Compare one with the file as it is now, or restore it into the editor and save.</div><ul class="plain tl">${r.rows.slice(0,60).map(n=>{const m=/^(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d)-(.+)$/.exec(n);const when=m?`${+m[3]} ${MON[+m[2]-1]} ${m[1]}, ${m[4]}:${m[5]}`:n;return `<li><span class="ai dusk" style="width:30px;height:30px;border-radius:9px;display:grid;place-items:center">${ic('file',14)}</span><div class="grow"><b style="font-weight:500">${esc(when)}</b><div class="dim sm">before a save by ${esc(m?m[7]:'?')}</div></div><button class="btn sm" data-a="bkView" data-v="${esc(n)}" data-p="${esc(path)}">Compare</button></li>`}).join('')}</ul>`:'<div class="empty">No backups yet. One is made before every save.</div>'}</div>`)}
+
+/* ---- trash ---- */
+const stampTxt=st=>{const m=/^(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)/.exec(st);return m?`${+m[3]} ${MON[+m[2]-1]} ${m[1]}, ${m[4]}:${m[5]}`:st};
+async function trashDrawer(){drawer(`<div class="loading">${ic('restart',16,'spin')}Loading the trash…</div>`);const r=await call('trash_list');if(!r.ok){closeDrawer();return}S.trash=r.rows;
+ drawer(`<header class="dh"><span class="mi bad">${ic('trash',20)}</span><div class="grow"><h2>Trash</h2><div class="dim sm">${r.rows.length} deleted file${r.rows.length===1?'':'s'} · kept on the server in panel/trash</div></div><button class="btn ico gh" data-a="closeDrawer" aria-label="Close">${ic('x')}</button></header>
+ <div class="bdy">${r.rows.length?`<label class="srch">${ic('search',15)}<input class="in" id="trq" data-in="trq" placeholder="Search deleted files" aria-label="Search deleted files"></label><ul class="plain tl" id="trl">${trashRows('')}</ul>`:'<div class="empty">Nothing deleted yet. Files deleted in the panel land here, so they can be brought back.</div>'}</div>`)}
+const trashRows=q=>{const l=(S.trash||[]).filter(t=>!q||t.path.toLowerCase().includes(q.toLowerCase()));return l.map(t=>`<li><span class="fic" style="color:${EXTC[extOf(t.path)]||'var(--mut)'}">${ic('file',18)}</span><div class="grow" style="min-width:0"><b style="font-weight:500;word-break:break-all">${esc(base(t.path))}</b><div class="dim sm" style="word-break:break-all">${esc(t.path.slice(ROOT.length+1))}</div><div class="dim sm">Deleted ${esc(stampTxt(t.stamp))} by ${esc(t.user)} · ${size(t.size)}</div></div><div class="row g4" style="flex:none"><button class="btn sm gh" data-a="trView" data-v="${esc(t.name)}">View</button><button class="btn sm" data-a="trRestore" data-v="${esc(t.name)}">${ic('undo',14)}Restore</button></div></li>`).join('')||'<li class="dim">Nothing matches.</li>'};
+async function trRestore(name,replace){const r=await call('trash_restore',name,!!replace);if(!r.ok)return;
+ if(r.exists){modal(`<header><span class="mi warn">${ic('alert',20)}</span><div><h2>${esc(base(r.path))} exists again</h2><div class="mut sm">A file with this name is in that folder now. Replace it with the deleted version? The current one gets a backup first, so nothing is lost.</div></div></header><footer><button class="btn gh" data-a="closeModal">Cancel</button><button class="btn pri" data-a="trReplace" data-v="${esc(name)}">Replace it</button></footer>`);return}
+ toast(`${base(r.path)} restored to ${parent(r.path).slice(ROOT.length+1)||'the top folder'}`);S.trash=(S.trash||[]).filter(t=>t.name!==name);const l=$('#trl');if(l)l.innerHTML=trashRows($('#trq')?.value||'');
+ const pp=parent(r.path);if(FX.tree[pp]&&FX.tree[pp].rows){await fxList(pp,true);if(pp===FX.path)FX.rows=FX.tree[pp].rows;renderFx()}}
+
+/* ---- context menu ---- */
+function fxMenuH(p,dir){const ro=readonlyPath(p)||p===ROOT;return `${dir?mitem('cd',p,'folder','Open folder'):mitem('fxOpen',p,'file','Open in editor')}${dir?'':mitem('fxDownload',p,'download','Download to this PC')}${mitem('copy',p,'copy','Copy path')}${ro||p===SRV_CFG?'':`<div class="msep"></div>${mitem('fxRename',p,'edit','Rename…')}${mitem('fxDelete',p,'trash',dir?'Delete folder…':'Delete…','dng')}`}`}
+
+/* ================= TEAM ================= */
+const CAPS=[['See status, players and the audit log',1,1,1],['Restart, stop and start the server',1,1,1],['Kick and ban players',1,1,1],['Console and RCON commands',1,1,0],['Edit config and files (SFTP)',1,1,0],['Manage mods',1,1,0],['Add and remove team members',1,0,0]];
+async function loadTeam(){const r=await call('owner_overview');if(r.ok){S.team=r;S.teamK=JSON.stringify([r.users,r.other_admin_ids,r.rcon_in_sync]);buildAlerts();if(S.view==='team')render()}}
+function vTeam(){const t=S.team;return `
+ <div class="ph"><div class="grow"><h1>Members & roles</h1><div class="sub">Each person has their own qPanel login. Removing someone ends their access at once.</div></div><button class="btn pri" data-a="addDlg">${ic('userplus',16)}Add person</button></div>
+ <div class="tabs" role="tablist">${[['members','Members'],['roles','What each role can do']].map(([k,l])=>`<button role="tab" class="${S.tTab===k?'on':''}" data-a="tTab" data-v="${k}">${l}${k==='members'&&t?`<span class="n">${t.users.length}</span>`:''}</button>`).join('')}</div>
+ ${S.tTab==='roles'?`<div class="card flush"><div class="tw"><table class="t matrix"><thead><tr><th>Can…</th><th>Owner</th><th>Modder</th><th>Admin</th></tr></thead><tbody>${CAPS.map(r=>`<tr><td>${r[0]}</td>${r.slice(1).map(v=>`<td>${v?`<span class="y" aria-label="Yes">${ic('check',18)}</span>`:`<span class="n" aria-label="No">${ic('x',16)}</span>`}</td>`).join('')}</tr>`).join('')}</tbody></table></div></div>`
+ :!t?`<div class="loading">${ic('restart',16,'spin')}Reading qPanel sub-users…</div>`:`
+ ${t.rcon_in_sync?'':`<div class="issue bad">${ic('alert',18)}<span>qPanel shows a different RCON password than the config. A restart usually brings them in line.</span></div>`}
+ <div class="card flush"><div class="tw"><table class="t stack"><thead><tr><th>Person</th><th>Role</th><th>In-game admin</th><th>Status</th><th class="acts"><span class="sr">Actions</span></th></tr></thead><tbody>
+  <tr><td><div class="who">${av(S.me.user,32)}<div><b>${esc(S.me.user)}</b> <span class="dim sm">(you)</span></div></div></td><td><span class="chip rose">Owner</span></td><td class="dim">—</td><td><span class="chip ok">Active</span></td><td></td></tr>
+  ${t.users.map(u=>`<tr><td><div class="who">${av(u.name,32)}<b>${esc(u.name)}</b></div></td>
+  <td><select class="in auto" style="min-height:34px;padding-top:4px;padding-bottom:4px" data-ch="role" data-v="${esc(u.id)}" data-n="${esc(u.name)}" aria-label="Role for ${esc(u.name)}">${t.groups.map(g=>`<option value="${g}" ${u.group===g?'selected':''}>${g[0].toUpperCase()+g.slice(1)}</option>`).join('')}${u.group?'':'<option selected value="">Not set</option>'}</select></td>
+  <td>${u.identity?`<span class="chip ${u.in_admins?'ok':'warn'}">${ic(u.in_admins?'check':'alert',12)}${u.in_admins?'On the list':'Not on the list'}</span> <span class="dim mono" style="font-size:12.5px">${sid(u.identity)}</span>`:`<button class="chip warn" data-a="linkDlg" data-v="${esc(u.name)}">${ic('alert',12)}No ID · link</button>`}</td>
+  <td>${S.susp[u.id]?'<span class="chip">Suspended</span>':'<span class="chip ok">Active</span>'}</td>
+  <td class="acts"><button class="btn sm gh" data-a="suspend" data-v="${esc(u.id)}" data-n="${esc(u.name)}" data-on="${S.susp[u.id]?1:0}">${S.susp[u.id]?'Activate':'Suspend'}</button><button class="btn sm dan" data-a="rmDlg" data-v="${esc(u.id)}" data-n="${esc(u.name)}">Remove</button></td></tr>`).join('')}</tbody></table></div></div>
+ ${t.other_admin_ids.length?`<section class="card"><h2>Other IDs on the admins list</h2><div class="sub sm">On the in-game admins list but not linked to anyone in the team.</div><ul class="plain adm" style="margin-top:12px">${t.other_admin_ids.map(id=>`<li><div class="grow mono sm">${esc(id)}</div><button class="btn sm dan" data-a="rmAdminId" data-v="${esc(id)}">Remove</button></li>`).join('')}</ul></section>`:''}`}`}
+function addDlg(identity){modal(`<header><span class="mi rose">${ic('userplus',20)}</span><div><h2>Add a person</h2><div class="mut sm">Creates their own qPanel login with only the rights of their role.</div></div></header>
+ <div class="bdy" id="addb"><div class="fld"><label for="nu">qPanel user name</label><input class="in" id="nu" placeholder="Letters, numbers and _"></div>
+  <div class="fld"><label>Role</label><div class="rolec"><label class="radio"><input type="radio" name="nr" value="admin" checked><span><b>Admin</b><span class="dim sm">Restart, players, kick and ban</span></span></label><label class="radio"><input type="radio" name="nr" value="modder"><span><b>Modder</b><span class="dim sm">Everything, incl. files, mods and config</span></span></label></div></div>
+  <div class="fld"><label for="nid">In-game Identity ID</label><select class="in" id="nid"><option value="">None for now</option>${S.players.filter(p=>p.identity).map(p=>`<option value="${esc(p.identity)}" ${p.identity===identity?'selected':''}>${esc(p.name)} — ${sid(p.identity)}</option>`).join('')}</select><div class="help">Puts them on the admins list, so #login in game works without a password.</div></div></div>
+ <footer id="addf"><button class="btn gh" data-a="closeModal">Cancel</button><button class="btn pri" data-a="doAdd">Create login</button></footer>`)}
+function linkDlg(name){modal(`<header><span class="mi dusk">${ic('key',20)}</span><div><h2>Link ${esc(name)}'s Identity ID</h2><div class="mut sm">Adds them to the in-game admins list.</div></div></header>
+ <div class="bdy"><div class="fld"><label for="lid">Pick them from players online</label><select class="in" id="lid"><option value="">Choose…</option>${S.players.filter(p=>p.identity).map(p=>`<option value="${esc(p.identity)}" ${p.name.toLowerCase()===name.toLowerCase()?'selected':''}>${esc(p.name)} — ${sid(p.identity)}</option>`).join('')}</select></div><div class="fld"><label for="lid2">Or paste it</label><input class="in mono" id="lid2" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"></div></div>
+ <footer><button class="btn gh" data-a="closeModal">Cancel</button><button class="btn pri" data-a="doLink" data-v="${esc(name)}">Link</button></footer>`)}
+function rmDlg(id,name){modal(`<header><span class="mi bad">${ic('trash',20)}</span><div><h2>Remove ${esc(name)}</h2><div class="mut sm">This happens at once:</div></div></header>
+ <div class="bdy"><div class="checks"><div class="ok">${ic('check',16)}Their qPanel login is deleted (panel and SFTP access end)</div><div class="ok">${ic('check',16)}Their Identity ID comes off the admins list</div></div>
+  <label class="radio"><input type="checkbox" id="rot"><span><b>Also write new RCON and admin passwords</b><span class="dim sm">Only if they ever saw them. Turn on once everyone's ID is on the admins list.</span></span></label></div>
+ <footer><button class="btn gh" data-a="closeModal">Cancel</button><button class="btn dan solid" data-a="doRm" data-v="${esc(id)}" data-n="${esc(name)}">Remove ${esc(name)}</button></footer>`)}
+
+/* ================= AUDIT ================= */
+const AK={all:'Everything',server:'Server',players:'Players',files:'Files, config & mods',team:'Team'};
+const kindOf=a=>{const x=(a.action||'').toLowerCase();return /start|stop|restart|rcon/.test(x)?'server':/kick|ban|unban/.test(x)?'players':/save|mods|config|preset|lock|password|file|folder|rename|delete|upload|restore/.test(x)?'files':/person|group|identity|suspend|activate|admin/.test(x)?'team':'server'};
+const KIC={server:['restart','rose'],players:['ban','warn'],files:['file','ok'],team:['shield','dusk']};
+const actText=a=>{const x=(a.action||'').toLowerCase(),s=a.source||'';const M={start:'started the server',stop:'stopped the server',restart:'restarted the server',kick:'kicked',ban:'banned',unban:'unbanned',rcon:'ran an RCON command',save:'saved a file',mods:'changed the mods',config:'changed the server config','add-person':'added a person','remove-person':'removed a person','change-group':'changed a role','set-identity':'linked an Identity ID','lock-takeover':'took over a file',presets:'saved mod presets','new-password':'made a new password','rotate-passwords':'made new passwords',suspend:'suspended someone',activate:'activated someone',restore:'restored a deleted file','new-file':'created a file','new-folder':'created a folder',rename:'renamed a file',delete:'deleted a file',upload:'uploaded a file',logout:'logged out of the panel'};return (M[x]||x)+(s?' — '+s:'')};
+const timeOf=t=>{const d=new Date(t);if(!isNaN(d))return hm(d);const m=/(\d\d:\d\d)/.exec(t||'');return m?m[1]:''};
+const isoOf=t=>{const d=new Date(t);if(!isNaN(d))return d.toISOString();const m=/^(\d\d)\/(\d\d)\/(\d{4}) (\d\d:\d\d:\d\d)/.exec(t||'');return m?new Date(`${m[3]}-${m[1]}-${m[2]}T${m[4]}`).toISOString():''};
+async function loadAudit(full,quiet){const r=await api('activity',!!full);if(!r.ok){if(full&&!quiet)toast(r.error,{k:'bad'});return}if(quiet&&S.audit&&JSON.stringify(r.rows.map(a=>a.time+a.action+a.user))===S.auditK)return;S.auditK=JSON.stringify(r.rows.map(a=>a.time+a.action+a.user));S.audit=r.rows.map(a=>({...a,iso:isoOf(a.time)})).sort((a,b)=>(b.iso||'').localeCompare(a.iso||''));const f=$('#feed');if(f)f.innerHTML=feedHTML();if(S.view==='audit')$('#alist').innerHTML=aList()}
+function vAudit(){return `
+ <div class="ph"><div class="grow"><h1>Audit log</h1><div class="sub">Panel actions${isMod()?' from the whole team':' from this PC'} and qPanel's own start, stop and restart log.</div></div><button class="btn" data-a="auditRefresh">${ic('restart',16)}Refresh</button></div>
+ <div class="tb"><label class="srch">${ic('search',16)}<input class="in" id="aq" data-in="aq" placeholder="Search actions or people" value="${esc(S.aq)}" aria-label="Search the audit log"></label><div class="seg" role="group">${Object.entries(AK).map(([k,l])=>`<button class="${S.aF===k?'on':''}" data-a="aF" data-v="${k}">${l}</button>`).join('')}</div></div>
+ <div id="alist">${aList()}</div>`}
+function aList(){if(!S.audit)return `<div class="loading">${ic('restart',16,'spin')}Loading the log…</div>`;const q=S.aq.toLowerCase();const l=S.audit.filter(a=>(S.aF==='all'||kindOf(a)===S.aF)&&(!q||(a.user+' '+a.action+' '+a.source).toLowerCase().includes(q)));if(!l.length)return '<div class="card empty">Nothing matches.</div>';const g={};l.slice(0,400).forEach(a=>{const d=a.iso?dayOf(a.iso):'Earlier';(g[d]=g[d]||[]).push(a)});
+ return Object.entries(g).map(([d,arr])=>`<div class="agrp"><h3>${d}</h3><div class="card flush">${arr.map(a=>{const[i,k]=KIC[kindOf(a)];return `<div class="ae"><span class="ai ${k}">${ic(i,16)}</span><div class="grow"><div><b style="font-weight:600">${esc(a.user||'?')}</b> <span class="mut">${esc(actText(a))}</span></div><div class="dim sm">${esc(timeOf(a.time))} · ${esc(a.origin==='qPanel'?'qPanel':'Panel')}</div></div></div>`}).join('')}</div></div>`).join('')}
+
+const VIEWS={overview:vOverview,console:vConsole,players:vPlayers,mods:vMods,config:vConfig,files:vFiles,team:vTeam,audit:vAudit};
+
+/* ================= layers ================= */
+function modal(html,cls=''){$('#modal').innerHTML=`<div class="ov" data-a="ovClick"><div class="mdl ${cls}" role="dialog" aria-modal="true">${html}</div></div>`;setTimeout(()=>{const f=$('#modal input:not([type=radio]):not([type=checkbox]),#modal textarea')||$('#modal .btn.pri,#modal .btn.solid');f&&f.focus()},30)}
+const cssv=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+function hx(c){if(!c)return'#000000';const x=document.createElement('canvas').getContext('2d');x.fillStyle=c;return x.fillStyle}
+function monTheme(m){m=m||window.monaco;if(!m)return;const v=n=>hx(cssv(n)),t=n=>v(n).slice(1),light=cssv('color-scheme')==='light';
+ m.editor.defineTheme('reforger',{base:light?'vs':'vs-dark',inherit:true,rules:[
+  {token:'',foreground:t('--ink')},{token:'comment',foreground:t('--dim'),fontStyle:'italic'},{token:'string',foreground:t('--ok')},{token:'string.key.json',foreground:t('--rose')},{token:'string.value.json',foreground:t('--ok')},
+  {token:'number',foreground:t('--warn')},{token:'keyword',foreground:t('--dusk')},{token:'keyword.json',foreground:t('--dusk')},{token:'type',foreground:t('--info')},{token:'delimiter',foreground:t('--mut')},{token:'tag',foreground:t('--rose')},{token:'attribute.name',foreground:t('--warn')},{token:'attribute.value',foreground:t('--ok')},
+  {token:'log.time',foreground:t('--dim')},{token:'log.tag',foreground:t('--dusk')},{token:'log.err',foreground:t('--bad')},{token:'log.warn',foreground:t('--warn')},{token:'log.ok',foreground:t('--ok')}],
+  colors:{'editor.background':v('--bg3'),'editor.foreground':v('--ink'),'editorLineNumber.foreground':v('--dim'),'editorLineNumber.activeForeground':v('--rose'),'editor.lineHighlightBackground':v('--s1'),'editor.lineHighlightBorder':'#00000000',
+  'editor.selectionBackground':v('--rose')+'40','editor.inactiveSelectionBackground':v('--rose')+'22','editorCursor.foreground':v('--rose'),'editorIndentGuide.background1':v('--s2'),'editorIndentGuide.activeBackground1':v('--ln2'),
+  'editorWhitespace.foreground':v('--ln'),'editorWidget.background':v('--s1'),'editorWidget.border':v('--ln2'),'input.background':v('--bg2'),'input.border':v('--ln'),'focusBorder':v('--rose'),
+  'minimap.background':v('--bg3'),'scrollbarSlider.background':v('--ln2')+'66','scrollbarSlider.hoverBackground':v('--ln2')+'AA','editorGutter.background':v('--bg3'),'editorBracketMatch.background':v('--rose')+'22','editorBracketMatch.border':v('--rose'),
+  'diffEditor.insertedTextBackground':v('--ok')+'22','diffEditor.removedTextBackground':v('--bad')+'26','diffEditor.insertedLineBackground':v('--ok')+'14','diffEditor.removedLineBackground':v('--bad')+'18',
+  'editorStickyScroll.background':v('--bg2'),'list.hoverBackground':v('--row'),'list.activeSelectionBackground':v('--s3'),'editorSuggestWidget.selectedBackground':v('--s3')}});
+ m.editor.setTheme('reforger')}
+const THEMES=[['plum','Plum'],['midnight','Midnight'],['violet','Violet'],['ocean','Ocean'],['forest','Forest'],['ember','Ember'],['graphite','Graphite'],['oled','Pure black'],['light','Light'],['paper','Paper']];
+function setLook(k,v){const d=document.documentElement;d.dataset[k]=v;try{localStorage.setItem('rp.'+k,v)}catch(e){}api('ui_prefs',k,v);if(k==='theme')monTheme();if(window.Chart||S.view==='overview')paint&&paint()}
+function themeVars(t){const el=document.createElement('div');el.style.display='none';document.documentElement.appendChild(el);const keep=document.documentElement.dataset.theme;document.documentElement.dataset.theme=t;const c=getComputedStyle(document.documentElement),o={b:c.getPropertyValue('--bg').trim(),s:c.getPropertyValue('--s1').trim(),l:c.getPropertyValue('--ln2').trim(),a:c.getPropertyValue('--rose').trim()};document.documentElement.dataset.theme=keep;el.remove();return o}
+function lookDlg(){closePop();const cur=document.documentElement.dataset.theme,den=document.documentElement.dataset.density;
+ modal(`<header><span class="mi rose">${ic('palette',20)}</span><div><h2>Appearance</h2><div class="mut sm">Saved on this computer only.</div></div></header>
+ <div class="bdy"><div class="fld"><label>Layout</label><div class="seg" role="group" aria-label="Layout density">${[['compact','Compact'],['normal','Normal']].map(([k,l])=>`<button class="${den===k?'on':''}" aria-pressed="${den===k}" data-a="lookDen" data-v="${k}">${l}</button>`).join('')}</div><div class="help">Compact fits more on screen. Normal is roomier and easier to click.</div></div>
+ <div class="fld"><label>Theme</label><div class="thg">${THEMES.map(([k,l])=>{const c=themeVars(k);return `<button class="thc ${cur===k?'on':''}" data-a="lookTheme" data-v="${k}" aria-pressed="${cur===k}" style="--tb:${c.b};--ts:${c.s};--tl:${c.l};--ta:${c.a}"><div class="thp"><i></i><b><span></span><span></span><span></span></b></div><div class="thn">${l}${cur===k?ic('check',14):''}</div></button>`}).join('')}</div></div></div>
+ <footer><button class="btn pri" data-a="closeModal">Done</button></footer>`)}
+function closeModal(){disposeDiff();S.full=null;$('#modal').innerHTML=''}
+function drawer(html){$('#drawer').innerHTML=`<div class="dscrim" data-a="closeDrawer"></div><aside class="drw" role="dialog" aria-modal="true">${html}</aside>`}
+function closeDrawer(){$('#drawer').innerHTML=''}
+function pop(anchor,html,w=300){const P=$('#pop');P.innerHTML=html;P.hidden=false;P.style.width=Math.min(w,innerWidth-16)+'px';const r=anchor.getBoundingClientRect();let l=Math.min(r.right-P.offsetWidth,innerWidth-P.offsetWidth-8);l=Math.max(8,l);let t=r.bottom+6;if(t+P.offsetHeight>innerHeight-8)t=Math.max(8,r.top-P.offsetHeight-6);P.style.left=l+'px';P.style.top=t+'px';S.popA=anchor}
+function closePop(){$('#pop').hidden=true;S.popA=null}
+function toast(msg,o={}){const el=document.createElement('div');el.className='toast '+(o.k||'');el.innerHTML=`${ic(o.k==='bad'?'alert':o.k==='info'?'info':'check',18)}<span>${esc(msg)}</span>${o.undo?'<button>Undo</button>':''}`;if(o.undo)el.querySelector('button').onclick=()=>{o.undo();el.remove()};$('#toasts').appendChild(el);setTimeout(()=>el.remove(),o.k==='bad'?12000:o.undo?7000:4500)}
+const mitem=(a,v,i,l,c='')=>`<button class="mitem ${c}" data-a="${a}" data-v="${esc(v)}">${ic(i,16)}${l}</button>`;
+function palette(){S.pal={q:'',i:0};$('#modal').innerHTML=`<div class="ov" data-a="ovClick" style="padding-top:12vh"><div class="pal" role="dialog" aria-modal="true" aria-label="Search and commands"><label class="palin">${ic('search',20)}<input id="palq" data-in="palq" placeholder="Search pages, players, mods, actions…" autocomplete="off" aria-label="Search"><kbd>Esc</kbd></label><div class="palr" id="palr" role="listbox"></div></div></div>`;palR();setTimeout(()=>$('#palq').focus(),20)}
+function palItems(){const q=S.pal.q.trim().toLowerCase();const A=[];navItems().forEach(([v,l,i])=>A.push({g:'Go to',l,i,run:()=>go(v)}));A.push({g:'Appearance',l:'Theme and layout',i:'palette',run:()=>lookDlg()});A.push({g:'Appearance',l:document.documentElement.dataset.density==='compact'?'Switch to normal layout':'Switch to compact layout',i:'palette',run:()=>setLook('density',document.documentElement.dataset.density==='compact'?'normal':'compact')});THEMES.forEach(([k,l])=>A.push({g:'Appearance',l:'Theme: '+l,i:'palette',run:()=>setLook('theme',k)}));
+ if(S.me&&S.me.can_control)A.push({g:'Actions',l:'Restart the server',i:'restart',run:restartDlg});
+ A.push({g:'Actions',l:'Refresh CPU and memory',i:'cpu',run:qpStatus});if(isMod())A.push({g:'Actions',l:'Open server_config.json',i:'file',run:()=>openFile(SRV_CFG)},{g:'Actions',l:'Browse the Workshop',i:'globe',run:()=>{S.modTab='workshop';go('mods')}});if(isOwner())A.push({g:'Actions',l:'Add a team member',i:'userplus',run:()=>addDlg()});A.push({g:'Actions',l:'Show the qPanel window',i:'ext',run:()=>api('show_qpanel')});
+ const res=q?A.filter(x=>x.l.toLowerCase().includes(q)):A;
+ if(q){S.players.filter(p=>p.name.toLowerCase().includes(q)||(p.identity||'').includes(q)).slice(0,6).forEach(p=>res.push({g:'Players online',l:p.name,sub:sid(p.identity),av:p.name,run:()=>{go('players');openPlayer(p.id)}}));(S.mods||[]).filter(m=>m.name.toLowerCase().includes(q)).slice(0,6).forEach(m=>res.push({g:'Mods',l:m.name,sub:m.on?'On':'Off',i:'package',run:()=>{go('mods');openMod(m.modId)}}))}return res}
+function palR(){const it=palItems();S.pal.items=it;S.pal.i=Math.min(S.pal.i,Math.max(0,it.length-1));let g='',h='';it.forEach((x,i)=>{if(x.g!==g){g=x.g;h+=`<div class="palg">${g}</div>`}h+=`<button class="palo ${i===S.pal.i?'on':''}" role="option" aria-selected="${i===S.pal.i}" data-a="palRun" data-v="${i}">${x.av?av(x.av,24):ic(x.i,17)}${esc(x.l)}${x.sub?`<small>${esc(x.sub)}</small>`:''}</button>`});$('#palr').innerHTML=h||'<div class="empty">No results.</div>';$('#palr .palo.on')?.scrollIntoView({block:'nearest'})}
+function restartDlg(){closeDrawer();const d=S.mods?modDiff().length:0;modal(`<header><span class="mi rose">${ic('restart',20)}</span><div><h2>Restart the server</h2><div class="mut sm"><span data-live="players"></span> players online are disconnected.${d?` Your ${d} unapplied mod change${d>1?'s are':' is'} not included — apply them first.`:''}</div></div></header>
+ <footer><button class="btn gh" data-a="closeModal">Cancel</button><button class="btn pri" data-a="doRestart">Restart now</button></footer>`);paint()}
+function showGate(msg){$('#gate').hidden=false;if(msg)$('#gatemsg').textContent=msg}
+
+/* ================= actions ================= */
+const A2={
+ noop(){},go:t=>go(t.dataset.v),openSide:()=>$('#app').classList.add('open'),closeSide:()=>$('#app').classList.remove('open'),
+ palette,palRun:t=>{const x=S.pal.items[+t.dataset.v];closeModal();x&&x.run()},
+ ovClick:(t,e)=>{if(e.target===t)closeModal()},closeModal,closeDrawer,
+ showQp:()=>api('show_qpanel'),reconnect:()=>connect(),
+ copy:t=>{copyText(t.dataset.v);toast('Copied '+(t.dataset.v.length>44?t.dataset.v.slice(0,44)+'…':t.dataset.v))},
+ notifs:t=>{const al=S.alerts.filter(a=>!S.dismissed.has(a.id));pop(t,`<div style="padding:8px 10px"><b>Needs attention</b></div>${al.length?al.map(a=>`<button class="ntf unr" data-a="${a.a||'noop'}" data-v="${esc(a.v||'')}"><span class="ai ${a.k}">${ic(a.i,16)}</span><span><b style="font-weight:600">${esc(a.t)}</b><div class="mut sm">${esc(a.s)}</div></span></button>`).join(''):'<div class="empty sm">All clear.</div>'}`,380)},
+ meMenu:t=>pop(t,`<div style="padding:10px"><b>${esc(S.me?S.me.user:'')}</b><div class="dim sm">${S.me?(S.me.is_owner?'Owner':S.me.role==='modder'?'Modder':'Admin')+' · v'+esc(S.me.version):''}</div></div><div class="msep"></div>${mitem('palette','','search','Search and commands')}${mitem('lookDlg','','palette','Appearance: theme and layout')}${mitem('updCheck','','download','Check for panel updates')}${mitem('shortcut','','ext','Create desktop shortcut')}${mitem('showQp','','globe','Show the qPanel window')}${mitem('reconnect','','restart','Reconnect')}<div class="msep"></div>${mitem('logoutDlg','','logout','Log out / switch account','dng')}`,270),
+ logoutDlg:()=>{closePop();modal(`<header><span class="mi rose">${ic('logout',20)}</span><div><h2>Log out of ${esc(S.me?S.me.user:'qPanel')}?</h2><div class="mut sm">The panel forgets this qPanel login on this PC. The qPanel window opens so you, or someone else, can log in with another account. Unsaved drafts are lost.</div></div></header><footer><button class="btn gh" data-a="closeModal">Cancel</button><button class="btn pri" data-a="doLogout">Log out</button></footer>`)},
+ doLogout:async()=>{closeModal();timers.forEach(clearInterval);timers=[];await closeAllTabs();FX.tabs=[];const r=await call('logout');if(r.ok)location.replace(location.pathname+'?loggedout')},
+ updCheck:async()=>{closePop();const r=await call('update_check');if(r.ok){S.upd=r;buildAlerts();toast(r.available?`Version ${r.latest} is ready. Use Update in "Needs attention".`:r.message||'You have the newest version.',{k:'info'})}},
+ updNow:async()=>{const r=await call('update_now');if(r.ok)toast(r.message)},
+ shortcut:async()=>{closePop();const r=await call('make_shortcut');if(r.ok)toast(r.message)},
+ range:t=>{S.range=t.dataset.v;S.hov=null;$$('[data-a=range]').forEach(b=>{b.classList.toggle('on',b.dataset.v===S.range);b.setAttribute('aria-pressed',b.dataset.v===S.range)});$('#ctip').hidden=true;loadHist()},
+ dismiss:t=>{S.dismissed.add(t.dataset.v);buildAlerts();paint()},
+ qpRefresh:()=>qpStatus(),
+ restartDlg,doRestart:()=>{closeModal();srvCmd('restart')},
+ stopDlg:()=>{modal(`<header><span class="mi bad">${ic('stop',20)}</span><div><h2>Stop the server</h2><div class="mut sm"><span data-live="players"></span> players are disconnected. It stays off until someone starts it or a scheduled restart runs.</div></div></header><footer><button class="btn gh" data-a="closeModal">Cancel</button><button class="btn dan solid" data-a="doStop">Stop server</button></footer>`);paint()},
+ doStop:()=>{closeModal();srvCmd('stop')},startSrv:()=>srvCmd('start'),
+ /* console */
+ conF:t=>{S.conF=t.dataset.v;$$('[data-a=conF]').forEach(b=>b.classList.toggle('on',b.dataset.v===S.conF));$('#log').innerHTML=conLines();$('#log').scrollTop=1e9},
+ follow:t=>{S.follow=!S.follow;t.classList.toggle('on',S.follow);t.setAttribute('aria-pressed',S.follow);if(S.follow)$('#log').scrollTop=1e9},
+ pauseCon:t=>{S.paused=!S.paused;t.innerHTML=S.paused?ic('play',14)+'Resume':ic('pause',14)+'Pause';if(!S.paused){$('#log').innerHTML=conLines();$('#log').scrollTop=1e9}},
+ sendCmd:()=>{const i=$('#cmd');runCmd(i.value);i.value='';$('#sugg').hidden=true},qcmd:t=>runCmd(t.dataset.v),
+ sug:t=>{const i=$('#cmd');i.value=t.dataset.v+' ';i.focus();$('#sugg').hidden=true},
+ /* players */
+ pTab:t=>{S.pTab=t.dataset.v;render();if(S.pTab==='bans')loadBans();if(S.pTab==='recent')loadSessions()},
+ pF:t=>{S.pF=t.dataset.v;$$('[data-a=pF]').forEach(b=>b.classList.toggle('on',b.dataset.v===S.pF));$('#pbody').innerHTML=pRows()},
+ refreshPlayers:()=>pollPlayers(),openPlayer:t=>openPlayer(t.dataset.v),
+ kickDlg:t=>kickDlg([t.dataset.v]),banDlg:t=>banDlg([t.dataset.v]),kickSel:()=>kickDlg([...S.sel]),banSel:()=>banDlg([...S.sel]),
+ copySel:()=>{copyText([...S.sel].map(id=>P(id)?.identity).filter(Boolean).join('\n'));toast(`Copied ${S.sel.size} Identity IDs`)},
+ clearSel:()=>{S.sel.clear();$('#pbody').innerHTML=pRows();$('#bulk').innerHTML=bulk()},
+ copyAll:()=>{copyText(S.players.map(p=>`${p.name}\t${p.identity}`).join('\n'));toast(`Copied ${S.players.length} names and Identity IDs`)},
+ bdur:t=>{S.bf.d=S.bf.pill=t.dataset.v;S.bf.bad=null;const n=$('#bnum');if(n)n.value='';updBan()},brea:t=>{S.bf.r=t.dataset.v;$('#breason').value=t.dataset.v;updBan()},
+ doBan:async()=>{const f=S.bf;if(f.bad)return;if(!f.r.trim()){$('#breason').focus();toast('Write a reason first.',{k:'bad'});return}closeModal();closeDrawer();let ok=0;for(const id of f.ids){const p=P(id);const r=await call('ban',id,f.d,f.r,p?p.name:id);if(r.ok)ok++}if(ok)toast(`Banned ${ok} player${ok>1?'s':''}.`);S.sel.clear();S.bans=null;pollPlayers()},
+ doKick:async()=>{closeModal();closeDrawer();let ok=0;for(const id of S.kf.ids){const p=P(id);const r=await call('kick',id,p?p.name:id);if(r.ok)ok++}if(ok)toast(`Kicked ${ok} player${ok>1?'s':''}.`);S.sel.clear();pollPlayers()},
+ loadBans:()=>loadBans(),
+ unban:async t=>{const uid=t.dataset.v;modal(`<header><span class="mi rose">${ic('ban',20)}</span><div><h2>Unban?</h2><div class="mut sm mono">${esc(uid)}</div></div></header><footer><button class="btn gh" data-a="closeModal">Cancel</button><button class="btn pri" data-a="doUnban" data-v="${esc(uid)}">Unban</button></footer>`)},
+ doUnban:async t=>{closeModal();const r=await call('unban',t.dataset.v);if(r.ok){toast('Unbanned.');loadBans()}},
+ addDlg:t=>addDlg(t&&t.dataset?t.dataset.v:''),
+ /* mods */
+ modTab:t=>{S.modTab=t.dataset.v;$$('[data-a=modTab]').forEach(b=>{b.classList.toggle('on',b.dataset.v===S.modTab);b.setAttribute('aria-selected',b.dataset.v===S.modTab)});refreshMods();if(S.modTab==='workshop'&&!S.ws)wsSearch(S.wq)},
+ modTog:t=>{const m=S.mods.find(x=>x.modId===t.dataset.v);setMod(m.modId,{on:!m.on})},
+ modOn:t=>setMod(t.dataset.v,{on:true}),addDep:t=>{const[id,name]=t.dataset.v.split('|');addMod(id,name)},
+ modUpd:t=>setMod(t.dataset.v,{version:minfo(t.dataset.v).version}),
+ updAll:()=>{S.mods=S.mods.map(m=>m.version&&minfo(m.modId).version?{...m,version:minfo(m.modId).version}:m);refreshMods();toast('Pinned mods moved to their newest version in the draft.')},
+ checkUpd:async()=>{toast('Checking the Workshop…',{k:'info'});const keep=S.mods;await loadMods(false,true);if(keep&&S.saved){S.mods=keep;refreshMods()}toast('Workshop info is up to date.')},
+ modMove:t=>{const i=S.mods.findIndex(m=>m.modId===t.dataset.v),j=i+ +t.dataset.d;if(j<0||j>=S.mods.length)return;const a=S.mods.slice();[a[i],a[j]]=[a[j],a[i]];S.mods=a;refreshMods()},
+ modMenu:t=>{const m=S.mods.find(x=>x.modId===t.dataset.v);pop(t,`${mitem('openMod',m.modId,'info','Details and versions')}${m.version&&minfo(m.modId).version!==m.version?mitem('modUpd',m.modId,'download','Pin to '+minfo(m.modId).version):''}${m.version?mitem('modUnpin',m.modId,'pin','Unpin: always newest'):''}${mitem('mfNeedsOf',m.modId,'package','Show what it needs')}${mitem('mfUsersOf',m.modId,'package','Show what needs it')}${mitem('wsOpen',m.modId,'ext','Open on the Workshop')}${mitem('copy',m.modId,'copy','Copy Workshop ID')}<div class="msep"></div>${mitem('modDel',m.modId,'trash','Remove','dng')}`,250)},
+ modUnpin:t=>{closePop();setMod(t.dataset.v,{version:''})},
+ modDel:t=>{closePop();closeDrawer();if(S.full===t.dataset.v&&$('.mxl'))closeModal();const id=t.dataset.v,prev=S.mods.slice(),n=(S.mods.find(m=>m.modId===id)||{}).name;S.mods=S.mods.filter(m=>m.modId!==id);refreshMods();toast(`${n} removed from the draft`,{undo:()=>{S.mods=prev;refreshMods()}})},
+ openMod:t=>{closePop();openMod(t.dataset.v)},addMod:t=>{closeDrawer();addMod(t.dataset.v)},
+ discardMods:()=>{const prev=S.mods,ps=S.scenario;S.mods=S.saved.map(m=>({...m}));S.scenario=S.savedScenario;refreshMods();toast('Draft discarded',{undo:()=>{S.mods=prev;S.scenario=ps;refreshMods()}})},
+ reviewMods,
+ applyMods:async()=>{const w=$('input[name=when]:checked').value,note=$('#mnote').value.trim();closeModal();const r=await call('apply_mods',S.mods,S.scenario!==S.savedScenario?S.scenario:'',note);if(!r.ok)return;toast(r.message);await loadMods(true);if(w==='now')srvCmd('restart')},
+ loadPreset:t=>{const p=S.presets[+t.dataset.v];const prev=S.mods;S.mods=p.mods.map(m=>({modId:m.modId,name:m.name,version:m.version||'',on:m.on!==false}));S.modTab='installed';render();toast(`"${p.name}" loaded as a draft`,{undo:()=>{S.mods=prev;refreshMods()}});const miss=S.mods.filter(m=>!S.info[m.modId]).map(m=>m.modId);miss.slice(0,10).forEach(id=>api('workshop_mod',id).then(r=>{if(r.ok){S.info[id]=r.mod;refreshMods()}}))},
+ delPreset:async t=>{const i=+t.dataset.v,p=S.presets[i];const next=S.presets.filter((_,k)=>k!==i);const r=await call('save_presets',next);if(r.ok){S.presets=next;refreshMods();toast(`Preset "${p.name}" deleted`)}},
+ savePreset:()=>modal(`<header><span class="mi rose">${ic('layers',20)}</span><div><h2>Save as preset</h2><div class="mut sm">${S.mods.length} mods, in this order, with their versions. Shared with the team.</div></div></header><div class="bdy"><div class="fld"><label for="pn">Name</label><input class="in" id="pn" placeholder="e.g. Weekend event"></div></div><footer><button class="btn gh" data-a="closeModal">Cancel</button><button class="btn pri" data-a="doPreset">Save preset</button></footer>`),
+ doPreset:async()=>{const n=$('#pn').value.trim()||'New preset';const next=S.presets.concat([{name:n,by:S.me.user,at:new Date().toISOString(),mods:S.mods.map(m=>({...m}))}]);closeModal();const r=await call('save_presets',next);if(r.ok){S.presets=next;refreshMods();toast(`Preset "${n}" saved`)}},
+ /* config */
+ cfgJson:()=>{if(cfgKeys().length){toast('Save or discard the form changes first.',{k:'bad'});return}openFile(SRV_CFG)},
+ cfSw:t=>{const k=t.dataset.k;S.cfgVals[CF2[k]]=!cv(k);t.setAttribute('aria-checked',!!cv(k));cfgMark()},
+ pwEye:async t=>{const k=t.dataset.v,i=$('#pw-'+k);if(i.type==='text'){i.type='password';i.value='••••••••••••';t.innerHTML=ic('eye',17);return}const r=await call('config_reveal',k);if(r.ok){i.type='text';i.value=r.value;t.innerHTML=ic('eyeoff',17)}},
+ pwRot:t=>{const k=t.dataset.v;modal(`<header><span class="mi rose">${ic('key',20)}</span><div><h2>New ${k==='admin'?'admin':'RCON'} password</h2><div class="mut sm">${k==='admin'?'Anyone using #login with the old password loses admin. People on the admins list are not affected.':'The panel reads the RCON password from qPanel. If qPanel keeps showing the old one after the restart, the panel loses RCON until they match.'} Applies at the next restart.</div></div></header><footer><button class="btn gh" data-a="closeModal">Cancel</button><button class="btn pri" data-a="doRot" data-v="${k}">Write a new password</button></footer>`)},
+ doRot:async t=>{closeModal();const r=await call('config_new_password',t.dataset.v);if(r.ok)toast(r.message)},
+ admRm:t=>{S.cfgVals[CF2.admins]=(cv('admins')||[]).filter(x=>x!==t.dataset.v);render()},
+ admAdd:t=>{const have=new Set(cv('admins')||[]);const l=S.players.filter(p=>p.identity&&!have.has(p.identity));pop(t,`<div class="palg">Players online</div>${l.length?l.slice(0,14).map(p=>`<button class="mitem" data-a="admPick" data-v="${esc(p.identity)}">${av(p.name,22)}${esc(p.name)}<span class="dim mono" style="margin-left:auto;font-size:12px">${sid(p.identity)}</span></button>`).join(''):'<div class="empty sm">No one to add.</div>'}`,330)},
+ admPick:t=>{S.cfgVals[CF2.admins]=(cv('admins')||[]).concat([t.dataset.v]);closePop();render()},
+ cfgDiscard:()=>{S.cfgVals=JSON.parse(JSON.stringify(S.cfg.values));render();toast('Changes discarded')},
+ cfgReview:()=>{const ks=cfgKeys();const before={},after={};ks.forEach(k=>{before[CF2[k]]=cs(k);after[CF2[k]]=cv(k)});modal(`<header><span class="mi rose">${ic('sliders',20)}</span><div><h2>Save server_config.json</h2><div class="mut sm">${ks.length} change${ks.length>1?'s':''} · a backup of the current file is kept</div></div></header><div class="bdy">${diffH(lineDiff(mask(JSON.stringify(before,null,2)),mask(JSON.stringify(after,null,2))))}<div class="fld"><label for="cnote">Note for the audit log</label><input class="in" id="cnote" placeholder="e.g. More slots for the weekend"></div></div><footer><button class="btn gh" data-a="closeModal">Back</button><button class="btn pri" data-a="cfgSave">Save</button></footer>`,'wide')},
+ cfgSave:async()=>{const ch={};cfgKeys().forEach(k=>ch[CF2[k]]=cv(k));const note=$('#cnote').value.trim();closeModal();const r=await call('config_save',ch,note);if(r.ok){toast(r.message);S.cfg=null;render();loadCfg()}},
+ cfgHist:()=>backupsDrawer(SRV_CFG),
+ bkView:async t=>{const path=t.dataset.p,name=t.dataset.v;const r=await call('read_backup',path,name);if(!r.ok)return;const tab=FX.tabs.find(x=>x.path===path&&x.model);let mod;
+  if(tab)mod=tab.model;else{const o=await call('open_file',path,false);if(!o.ok)return;if(!o.locked_by)api('close_file',path);const m=await monaco();const l=langOf(path);mod=m.editor.createModel(o.text,l)}
+  closeDrawer();const mm=/^(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)/.exec(name);await diffModal('Backup vs now',`Left: the backup${mm?` from ${+mm[3]} ${MON[+mm[2]-1]} ${mm[4]}:${mm[5]}`:''}. Right: ${tab?'your editor':'the file as it is now'}.`,r.text,mod,langOf(path),`<button class="btn gh" data-a="bkCopy" data-v="${esc(name)}" data-p="${esc(path)}">${ic('copy',15)}Copy backup</button><button class="btn" data-a="bkRestore" data-v="${esc(name)}" data-p="${esc(path)}">${ic('undo',15)}Restore into editor</button><div class="grow"></div>`);if(!tab&&DIFF)DIFF.tmp=mod},
+ bkRestore:async t=>{const path=t.dataset.p;const r=await call('read_backup',path,t.dataset.v);if(!r.ok)return;closeModal();await openFile(path);const tab=FX.tabs.find(x=>x.path===path);if(!tab||!tab.model)return;if(tab.locked_by||tab.lost){toast('Someone else has this file open, so it can\'t be changed now.',{k:'bad'});return}
+  tab.model.pushEditOperations([],[{range:tab.model.getFullModelRange(),text:r.text}],()=>null);renderFx();toast('Backup loaded into the editor. Check it, then Save.')},
+ bkCopy:async t=>{const r=await call('read_backup',t.dataset.p,t.dataset.v);if(r.ok){copyText(r.text);toast('Backup text copied')}},
+ /* files */
+ cd:t=>{closePop();cd(t.dataset.v)},openFile:t=>{closePop();openFile(t.dataset.v)},fxOpen:t=>{closePop();openFile(t.dataset.v)},
+ fxTree:t=>{const p=t.dataset.v,n=FX.tree[p]=FX.tree[p]||{rows:null};if(n.open){n.open=false;$('#fxtree').innerHTML=treeH(ROOT,0)}else cd(p)},
+ fxCollapse:()=>{Object.keys(FX.tree).forEach(k=>{if(k!==ROOT)FX.tree[k].open=false});$('#fxtree').innerHTML=treeH(ROOT,0)},
+ fxTab:t=>{saveVS();FX.active=+t.dataset.i;if(FX.active<0&&!FX.rows)cd(FX.path);renderFx()},
+ fxClose:t=>closeTab(+t.dataset.i),fxCloseForce:t=>{closeModal();closeTab(+t.dataset.i,true)},
+ fxSort:t=>{const k=t.dataset.v;FX.dir=FX.sort===k?-FX.dir:1;FX.sort=k;$('#fxlist').innerHTML=listH()},
+ fxMenu:t=>pop(t,fxMenuH(t.dataset.v,t.dataset.dir==='1'),240),
+ fxAct:t=>{if(!ED)return;ED.focus();const a=ED.getAction(t.dataset.v);a&&a.run()},
+ fxWrap:()=>{if(!ED)return;const w=ED.getRawOptions().wordWrap;ED.updateOptions({wordWrap:w==='on'?'off':'on'});ED.focus()},
+ fxDiff:()=>{const t=curTab();if(!t||!t.model)return;if(!isDirty(t)){toast('No changes yet.',{k:'info'});return}diffModal('Your changes',`${esc(base(t.path))} · left: as saved on the server, right: your version`,t.orig,t.model,t.lang)},
+ fxHist:()=>{const t=curTab();if(t)backupsDrawer(t.path)},fxProblems:()=>{if(!ED)return;ED.focus();const a=ED.getAction('editor.action.marker.next');a&&a.run()},
+ fxSave:()=>saveTab(),
+ takeOver:()=>{const t=curTab();modal(`<header><span class="mi bad">${ic('lock',20)}</span><div><h2>Take over ${esc(base(t.path))}?</h2><div class="mut sm">${esc(t.locked_by)} can't save until they reopen it. Their unsaved edits stay on their screen only.</div></div></header><footer><button class="btn gh" data-a="closeModal">Cancel</button><button class="btn dan solid" data-a="doTake">Take over</button></footer>`)},
+ doTake:()=>{closeModal();openFile(curTab().path,true)},
+ fxNew:t=>{const k=t.dataset.v;modal(`<header><span class="mi rose">${ic(k==='folder'?'folder':'file',20)}</span><div><h2>New ${k}</h2><div class="mut sm">In ${esc(FX.path.slice(ROOT.length)||'/')}</div></div></header><div class="bdy"><div class="fld"><label for="fxname">Name</label><input class="in mono" id="fxname" placeholder="${k==='folder'?'my-folder':'notes.txt'}"></div></div><footer><button class="btn gh" data-a="closeModal">Cancel</button><button class="btn pri" data-a="doFxNew" data-v="${k}">Create</button></footer>`)},
+ doFxNew:async t=>{const n=$('#fxname').value.trim();if(!n){$('#fxname').focus();return}if(readonlyPath(FX.path)){toast('The panel/ folder is managed by the panel.',{k:'bad'});return}closeModal();const r=await call('file_new',FX.path,n,t.dataset.v);if(!r.ok)return;FX.rows=await fxList(FX.path);renderFx();if(t.dataset.v==='file')openFile(r.path);else toast(`Folder ${n} created`)},
+ fxUpload:async()=>{if(readonlyPath(FX.path)){toast('The panel/ folder is managed by the panel.',{k:'bad'});return}toast('Pick the files to upload…',{k:'info'});const r=await call('file_upload',FX.path);if(r.ok&&r.paths.length){toast(`Uploaded ${r.paths.length} file${r.paths.length>1?'s':''} to ${base(FX.path)}${' · files that were replaced have a backup'}`);FX.rows=await fxList(FX.path);renderFx()}},
+ wsOpen:(t,e)=>{e&&e.stopPropagation();closePop();api('open_workshop',t.dataset.v).then(r=>{if(r.ok)toast('Opened in your browser',{k:'info'});else toast(r.error,{k:'bad'})})},
+ issToggle:()=>{S.issOpen=!S.issOpen;refreshMods()},
+ addAllDeps:async()=>{const l=issues().filter(i=>i.a==='addDep');for(const i of l){const[id,name]=i.v.split("|");await addMod(id,name)}toast(`Added ${l.length} mods to the draft`,{k:'ok'})},
+ mfSt:t=>{S.mf.st=t.dataset.v;refreshMods()},mfDir:()=>{S.mf.rev=!S.mf.rev;document.activeElement?.blur?.();refreshMods();$('.sdir')?.focus()},mfClear:()=>{S.mf={st:'all',needs:'',by:'',deep:S.mf.deep,sort:'order',rev:false};S.mq='';refreshMods()},
+ mfByGo:(t,e)=>{e&&e.preventDefault();S.mf.needs=t.dataset.v;S.mf.by='';refreshMods()},
+ mfNeedsOf:t=>{closePop();S.mf={...S.mf,st:'all',needs:'',by:t.dataset.v};refreshMods()},mfUsersOf:t=>{closePop();S.mf={...S.mf,st:'all',by:'',needs:t.dataset.v};refreshMods()},
+ modFull:t=>modFull(t.dataset.v),modFullGo:t=>modFull(t.dataset.v),
+ addModFull:async t=>{await addMod(t.dataset.v);if(S.full===t.dataset.v)modal(fullH(t.dataset.v),'mxl')},
+ modOnFull:t=>{setMod(t.dataset.v,{on:true});modal(fullH(t.dataset.v),'mxl')},
+ openLink:(t,e)=>{e&&e.preventDefault();api('open_link',t.dataset.v).then(r=>{if(r.ok)toast('Opened in your browser',{k:'info'})})},
+ lbOpen:t=>{const i=S.info[t.dataset.v];if(!i||!i.images)return;S.lb={imgs:i.images,i:+t.dataset.i};lbShow()},
+ lbStep:t=>{const L=S.lb;L.i=(L.i+ +t.dataset.d+L.imgs.length)%L.imgs.length;lbShow()},lbGo:t=>{S.lb.i=+t.dataset.i;lbShow()},
+ lbClose:()=>lbClose(),lbBg:(t,e)=>{if(e.target===t||e.target.classList.contains('lbfig'))lbClose()},
+ lookDlg:()=>lookDlg(),lookTheme:t=>{setLook('theme',t.dataset.v);lookDlg()},lookDen:t=>{setLook('density',t.dataset.v);lookDlg()},
+ fxTrash:()=>trashDrawer(),trRestore:t=>trRestore(t.dataset.v),trReplace:t=>{closeModal();trRestore(t.dataset.v,true)},trView:t=>{closeDrawer();openFile(ROOT+'/panel/trash/'+t.dataset.v)},
+ fxDownload:async t=>{closePop();const r=await call('file_download',t.dataset.v);if(r.ok&&r.saved)toast('Saved to '+r.saved)},
+ fxRename:t=>{closePop();const p=t.dataset.v;if(FX.tabs.some(x=>x.path===p)){toast('Close the file\'s tab first.',{k:'bad'});return}modal(`<header><span class="mi rose">${ic('edit',20)}</span><div><h2>Rename</h2><div class="mut sm mono">${esc(p.slice(ROOT.length))}</div></div></header><div class="bdy"><div class="fld"><label for="fxname">New name</label><input class="in mono" id="fxname" value="${esc(base(p))}"></div></div><footer><button class="btn gh" data-a="closeModal">Cancel</button><button class="btn pri" data-a="doFxRename" data-v="${esc(p)}">Rename</button></footer>`);setTimeout(()=>{const i=$('#fxname');if(i){const d=i.value.lastIndexOf('.');i.setSelectionRange(0,d>0?d:i.value.length)}},40)},
+ doFxRename:async t=>{const n=$('#fxname').value.trim();if(!n||n===base(t.dataset.v)){closeModal();return}closeModal();const r=await call('file_rename',t.dataset.v,n);if(r.ok){toast(`Renamed to ${n}`);const pp=parent(t.dataset.v);await fxList(pp);if(pp===FX.path)FX.rows=FX.tree[pp].rows;renderFx()}},
+ fxDelete:t=>{closePop();const p=t.dataset.v,dir=(FX.rows||[]).concat(...Object.values(FX.tree).map(n=>n.rows||[])).find(f=>parent(p)&&f.name===base(p)&&f.dir);if(FX.tabs.some(x=>x.path===p)){toast('Close the file\'s tab first.',{k:'bad'});return}
+  modal(`<header><span class="mi bad">${ic('trash',20)}</span><div><h2>Delete ${esc(base(p))}?</h2><div class="mut sm">${dir?'Only empty folders can be deleted.':'A copy is kept in panel/trash on the server, so it can be brought back.'}</div></div></header><footer><button class="btn gh" data-a="closeModal">Cancel</button><button class="btn dan solid" data-a="doFxDelete" data-v="${esc(p)}">Delete</button></footer>`)},
+ doFxDelete:async t=>{closeModal();const p=t.dataset.v,r=await call('file_delete',p);if(r.ok){toast(`${base(p)} deleted${r.kept?' · copy kept in panel/trash':''}`);const pp=parent(p);await fxList(pp);if(pp===FX.path)FX.rows=FX.tree[pp].rows;if(FX.tree[p])delete FX.tree[p];renderFx()}},
+ dfMode:t=>{if(!DIFF)return;DIFF.ed.updateOptions({renderSideBySide:t.dataset.v==='1'});$$('[data-a=dfMode]').forEach(b=>b.classList.toggle('on',b===t))},
+ /* team */
+ tTab:t=>{S.tTab=t.dataset.v;render()},linkDlg:t=>linkDlg(t.dataset.v),
+ doLink:async t=>{const id=($('#lid2').value.trim()||$('#lid').value).trim();if(!UUIDRE.test(id)){toast('Pick a player or paste a full Identity ID.',{k:'bad'});return}closeModal();const r=await call('owner_set_identity',t.dataset.v,id);if(r.ok){toast(r.message);loadTeam()}},
+ suspend:async t=>{const on=t.dataset.on==='1';const r=await call('owner_set_active',t.dataset.v,t.dataset.n,on);if(r.ok){S.susp[t.dataset.v]=!on;toast(`${t.dataset.n} ${on?'can log in again':'is suspended'}.`);loadTeam()}},
+ rmDlg:t=>rmDlg(t.dataset.v,t.dataset.n),
+ doRm:async t=>{const rot=$('#rot').checked;closeModal();const r=await call('owner_remove',t.dataset.v,t.dataset.n,rot);if(r.ok){toast(r.message);loadTeam()}},
+ rmAdminId:async t=>{const r=await call('owner_remove_admin_id',t.dataset.v);if(r.ok){toast(r.message);loadTeam()}},
+ doAdd:async()=>{const n=$('#nu').value.trim();if(!/^\w{3,30}$/.test(n)){$('#nu').focus();toast('Use 3 to 30 letters, numbers or _.',{k:'bad'});return}const g=$('input[name=nr]:checked').value,id=$('#nid').value;$('#addf').innerHTML=`<span class="loading" style="padding:0">${ic('restart',16,'spin')}Creating in qPanel…</span>`;const r=await call('owner_add',n,g,id);
+  if(!r.ok){$('#addf').innerHTML=`<button class="btn gh" data-a="closeModal">Close</button>`;return}
+  $('#addb').innerHTML=`<div class="checks"><div class="ok">${ic('check',16)}${esc(r.message)}</div>${r.warning?`<div class="warn">${ic('alert',16)}${esc(r.warning)}</div>`:''}</div><div class="fld"><label>Their password</label><div class="pwshow"><code>${esc(r.password)}</code><button class="btn sm" data-a="copy" data-v="${esc(r.password)}">${ic('copy',14)}Copy</button></div><div class="help">Shown once. Send it to them privately; they can change it in qPanel.</div></div>`;
+  $('#addf').innerHTML=`<button class="btn pri" data-a="closeModal">Done</button>`;loadTeam()},
+ aF:t=>{S.aF=t.dataset.v;$$('[data-a=aF]').forEach(b=>b.classList.toggle('on',b.dataset.v===S.aF));$('#alist').innerHTML=aList()},
+ auditRefresh:()=>{S.audit=null;$('#alist').innerHTML=aList();loadAudit(true)},
+};
+
+/* ================= events ================= */
+document.addEventListener('click',e=>{if(S.popA&&!e.target.closest('#pop')&&!S.popA.contains(e.target))closePop();const t=e.target.closest('[data-a]');if(!t)return;const f=A2[t.dataset.a];if(!f)return;if(t.tagName==='TR'&&e.target.closest('button,input,a,label'))return;f(t,e)});
+const saveNote=debounce(async(id,text)=>{const r=await call('set_player_note',id,text);if(r.ok){const h=$('#pnoteh');if(h)h.textContent=r.shared?'Saved · shared with the team':'Saved on this PC';const p=S.players.find(x=>x.identity===id);if(p)p.note=text}},800);
+document.addEventListener('input',e=>{const t=e.target,k=t.dataset.in;if(!k)return;
+ if(k==='pq'){S.pq=t.value;$('#pbody').innerHTML=pRows()}
+ else if(k==='bq')$('#bbody').innerHTML=banRows(t.value);
+ else if(k==='conq'){S.conQ=t.value;$('#log').innerHTML=conLines();if(S.follow)$('#log').scrollTop=1e9}
+ else if(k==='mq'){S.mq=t.value;const pos=t.selectionStart;refreshMods();const n=$('#mq');n.focus();n.setSelectionRange(pos,pos)}
+ else if(k==='wq'){S.wq=t.value;wsSearch(t.value)}
+ else if(k==='aq'){S.aq=t.value;$('#alist').innerHTML=aList()}
+ else if(k==='palq'){S.pal.q=t.value;S.pal.i=0;palR()}
+ else if(k==='pnote'){$('#pnoteh').textContent='Saving…';saveNote(t.dataset.v,t.value)}
+ else if(k==='bcust'){custBan()}
+ else if(k==='breason'){S.bf.r=t.value;updBan()}
+ else if(k==='cf'){const key=t.dataset.k;S.cfgVals[CF2[key]]=cfgVal(key)?(t.value===''?'':+t.value):t.value;cfgMark()}
+ else if(k==='cfr'){const key=t.dataset.k;S.cfgVals[CF2[key]]=+t.value;$('#rv-'+key).textContent=t.value+' m';cfgMark()}
+ else if(k==='trq'){$('#trl').innerHTML=trashRows(t.value)}
+ else if(k==='fxq'){FX.q=t.value;$('#fxlist').innerHTML=listH()}
+ else if(k==='fxnote'){const c=curTab();if(c)c.note=t.value}
+ else if(k==='cmd'){const v=t.value.trim().toLowerCase(),sg=$('#sugg');const m=v?CMDS.filter(c=>c[0].startsWith(v)&&c[0]!==v):[];S.sugI=0;if(!m.length){sg.hidden=true;return}sg.hidden=false;sg.innerHTML=m.map((c,i)=>`<button class="${i?'':'on'}" data-a="sug" data-v="${c[0]}"><code>${c[0]}</code><span>${esc(c[1])}</span></button>`).join('')}});
+document.addEventListener('change',e=>{const t=e.target,k=t.dataset.ch;if(!k)return;
+ if(k==='sel'){const id=t.dataset.v;t.checked?S.sel.add(id):S.sel.delete(id);t.closest('tr').classList.toggle('sel',t.checked);$('#bulk').innerHTML=bulk()}
+ else if(k==='selAll'){S.players.forEach(p=>t.checked?S.sel.add(p.id):S.sel.delete(p.id));$('#pbody').innerHTML=pRows();$('#bulk').innerHTML=bulk()}
+ else if(k==='bcust'){custBan()}
+else if(k==='mfNeeds'||k==='mfBy'||k==='mfSort'||k==='mfDeep'){S.mf[{mfNeeds:'needs',mfBy:'by',mfSort:'sort',mfDeep:'deep'}[k]]=k==='mfDeep'?t.checked:t.value;t.blur();refreshMods();const n=$(`[data-ch=${k}]`);n&&n.focus()}
+ else if(k==='modVer'){setMod(t.dataset.v,{version:t.value});if($('.mxl')){const sc=$('.mxl .mxb').scrollTop;modal(fullH(t.dataset.v),'mxl');$('.mxl .mxb').scrollTop=sc}else openMod(t.dataset.v)}
+ else if(k==='plat'){S.cfgVals[CF2.platforms]=$$('[data-ch=plat]').filter(c=>c.checked).map(c=>c.value);cfgMark()}
+ else if(k==='cfs'){S.cfgVals[CF2[t.dataset.k]]=t.value;cfgMark()}
+ else if(k==='role'){(async()=>{if(!t.value)return;const r=await call('owner_set_group',t.dataset.v,t.dataset.n,t.value);if(r.ok){toast(`${t.dataset.n} is now ${t.value}. qPanel rights updated.`);loadTeam()}})()}});
+document.addEventListener('keydown',e=>{
+ if(e.key==='Enter'&&e.target.matches?.('[role=button][data-a]')){e.preventDefault();e.target.click();return}
+ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&!e.target.closest?.('.monaco-editor')){e.preventDefault();palette();return}
+ if(e.target.closest?.('.monaco-editor'))return;
+ if(S.lb){if(e.key==='Escape')lbClose();else if(e.key==='ArrowRight'||e.key==='ArrowLeft'){S.lb.i=(S.lb.i+(e.key==='ArrowRight'?1:-1)+S.lb.imgs.length)%S.lb.imgs.length;lbShow()}e.preventDefault();return}
+ if(e.key==='Escape'){if(!$('#pop').hidden)closePop();else if($('#modal').innerHTML)closeModal();else if($('#drawer').innerHTML)closeDrawer();else $('#app').classList.remove('open');return}
+ if(e.target.id==='palq'){const it=S.pal.items||[];if(e.key==='ArrowDown'){e.preventDefault();S.pal.i=Math.min(it.length-1,S.pal.i+1);palR()}else if(e.key==='ArrowUp'){e.preventDefault();S.pal.i=Math.max(0,S.pal.i-1);palR()}else if(e.key==='Enter'){const x=it[S.pal.i];closeModal();x&&x.run()}return}
+ if(e.target.id==='cmd'){const sg=$('#sugg'),bs=sg.hidden?[]:$$('button',sg);
+  if((e.key==='Tab'||e.key==='Enter')&&bs.length){e.preventDefault();const b=bs[S.sugI]||bs[0];e.target.value=b.dataset.v+' ';sg.hidden=true;return}
+  if(bs.length&&(e.key==='ArrowDown'||e.key==='ArrowUp')){e.preventDefault();S.sugI=(S.sugI+(e.key==='ArrowDown'?1:bs.length-1))%bs.length;bs.forEach((b,i)=>b.classList.toggle('on',i===S.sugI));return}
+  if(e.key==='Enter'){A2.sendCmd();return}
+  if(e.key==='ArrowUp'&&S.cmdHist.length){e.preventDefault();S.hi=Math.max(0,S.hi-1);e.target.value=S.cmdHist[S.hi]||''}
+  if(e.key==='ArrowDown'&&S.cmdHist.length){e.preventDefault();S.hi=Math.min(S.cmdHist.length,S.hi+1);e.target.value=S.cmdHist[S.hi]||''}}
+});
+document.addEventListener('dragstart',e=>{const r=e.target.closest?.('.mrow');if(!r)return;S.drag=r.dataset.mid;r.classList.add('drag');e.dataTransfer.effectAllowed='move';try{e.dataTransfer.setData('text/plain',S.drag)}catch(x){}});
+document.addEventListener('dragover',e=>{const r=e.target.closest?.('.mrow');if(!r||!S.drag)return;e.preventDefault();$$('.mrow.over').forEach(x=>x.classList.remove('over'));r.classList.add('over')});
+document.addEventListener('drop',e=>{const r=e.target.closest?.('.mrow');if(!r||!S.drag)return;e.preventDefault();const from=S.mods.findIndex(m=>m.modId===S.drag),a=S.mods.slice(),[it]=a.splice(from,1);const to=a.findIndex(m=>m.modId===r.dataset.mid);a.splice(to<0?a.length:to,0,it);S.mods=a;S.drag=null;refreshMods()});
+document.addEventListener('dragend',()=>{S.drag=null;$$('.mrow.drag,.mrow.over').forEach(x=>x.classList.remove('drag','over'))});
+window.addEventListener('beforeunload',e=>{closeAllTabs()});
+document.addEventListener('contextmenu',e=>{const r=e.target.closest?.('[data-ctx]');if(!r)return;e.preventDefault();pop(r.querySelector('[data-a=fxMenu]')||r,fxMenuH(r.dataset.ctx,r.dataset.dir==='1'),240)});
+
+/* ================= boot ================= */
+let timers=[];
+async function connect(){$('#gatebtn').disabled=true;const r=await api('connect');$('#gatebtn').disabled=false;
+ if(!r.ok){showGate(r.needs_person?'qPanel needs you to log in first.':r.error);return}
+ S.me=r;$('#gate').hidden=true;api('hide_qpanel');topbar();side();
+ timers.forEach(clearInterval);timers=[every(5000,pollDash),every(5000,pollPlayers),every(2000,pollConsole),every(10000,pollPresence),every(10000,pollQp),setInterval(pollView,15000)];
+ const h=location.hash.slice(1);go(VIEWS[h]?h:S.view);if(isOwner())liveTeam();if(isMod())loadMods(true);api('update_check').then(u=>{if(u.ok){S.upd=u;buildAlerts()}})}
+function boot(){API=window.pywebview?window.pywebview.api:window.DEMO_API;if(!API){$('#main').innerHTML='<div class="card empty">Open this through the Reforger Panel app.</div>';return}api('ui_prefs').then(r=>{if(!r||!r.ok)return;const d=document.documentElement;['theme','density'].forEach(k=>{const v=r.prefs[k];if(v&&d.dataset[k]!==v){d.dataset[k]=v;try{localStorage.setItem('rp.'+k,v)}catch(e){}if(k==='theme')monTheme()}})});topbar();side();if(/[?&]loggedout\b/.test(location.search)){$('#main').innerHTML='';showGate('Logged out. Log in to qPanel in the qPanel window with the account you want to use, then click Connect.');return}connect()}
+addEventListener('hashchange',()=>{const v=location.hash.slice(1);if(S.me&&VIEWS[v]&&v!==S.view)go(v)});
+if(window.pywebview&&window.pywebview.api)boot();else if(window.DEMO_API)boot();else window.addEventListener('pywebviewready',boot);
+}

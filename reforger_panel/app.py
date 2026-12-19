@@ -1,0 +1,791 @@
+"""Reforger panel: the window, and the actions its buttons call."""
+import datetime
+import functools
+import json
+import pathlib
+import re
+import secrets
+import threading
+import time
+import traceback
+
+import webview
+
+from . import __version__, net, settings, update, workshop
+from .tracker import Tracker
+from .files import Conflict, Files
+from .qpanel import PERMISSIONS, NeedsPerson, QPanel, SubUsers
+
+UI = pathlib.Path(__file__).with_name("ui") / "index.html"
+UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
+SECRET_LINE = re.compile(r"(RConPassword|passwordAdmin|password)(\W+)\S+", re.I)
+
+
+def _local_log(entry: dict):
+    settings.LOCAL_DIR.mkdir(parents=True, exist_ok=True)
+    with settings.LOCAL_LOG.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+
+
+def _ok(**data):
+    return {"ok": True, **data}
+
+
+def _err(msg, **data):
+    return {"ok": False, "error": str(msg), **data}
+
+
+QUIET = {"ui_prefs", "quick_status", "renew_lock", "console_tail", "locks", "dashboard", "players", "presence", "player_history",
+         "qpanel_status", "activity", "mods_state", "config_form", "list_dir", "bans", "recent_sessions", "owner_overview"}
+
+
+def _summary(r) -> str:
+    """One line about a result for the terminal: counts and messages, never passwords or file text."""
+    if not isinstance(r, dict):
+        return str(r)[:200]
+    parts = [("ok" if r.get("ok") else "FAILED: " + str(r.get("error", "")))]
+    for k, v in r.items():
+        if k in ("ok", "error", "text", "raw", "fp", "password", "rcon_password", "sftp_password"):
+            continue
+        parts.append(f"{k}={len(v)} items" if isinstance(v, list) else f"{k}={str(v)[:80]}")
+    if "raw" in r:
+        parts.append(f"raw_lines={len(str(r['raw']).splitlines())}")
+    return " ".join(parts)
+
+
+def action(fn):
+    """Turn exceptions into a message the panel can show."""
+    @functools.wraps(fn)
+    def wrapper(self, *a, **kw):
+        try:
+            r = fn(self, *a, **kw)
+            if fn.__name__ not in QUIET:
+                print(f"[{fn.__name__}] {_summary(r)}", flush=True)
+            return r
+        except NeedsPerson as e:
+            print(f"[{fn.__name__}] needs person: {e}", flush=True)
+            return _err(e, needs_person=True)
+        except Conflict as e:
+            return _err(e, conflict=True)
+        except Exception as e:  # noqa: BLE001 - show anything else, keep the app running
+            traceback.print_exc()
+            print(f"[{fn.__name__}] FAILED: {type(e).__name__}: {e}", flush=True)
+            return _err(f"{type(e).__name__}: {e}")
+    return wrapper
+
+
+class Api:
+    """Everything the panel page can call (window.pywebview.api.<name>)."""
+
+    def __init__(self):
+        self._qp = QPanel()
+        self._files = Files()
+        self._subs = SubUsers(self._qp)
+        self._role = ""
+        self._tracker = Tracker()
+
+    # ------------------------------------------------------------------ session
+    @action
+    def connect(self):
+        """Read the qPanel dashboard once: who you are and what you may do."""
+        d = self._qp.read_dashboard()
+        if d.get("sftp_user") and d.get("sftp_password"):
+            self._files.set_login(d["sftp_user"], d["sftp_password"])
+            self._role = "modder"
+        else:
+            self._role = "admin"
+        info = self._qp.public_dash()
+        print(f"[connect] role={self._role} {info}", flush=True)   # no secrets in public_dash
+        return _ok(role=self._role, version=__version__, **info)
+
+    @action
+    def show_qpanel(self):
+        self._qp.show()
+        return _ok()
+
+    @action
+    def hide_qpanel(self):
+        self._qp.hide()
+        return _ok()
+
+    @action
+    def logout(self):
+        who = self._qp.dash.get("user", "")
+        if who:
+            self._record("logout")
+        self._files.set_login("", "")
+        self._role = ""
+        self._qp.logout()
+        return _ok(message=f"{who or 'You'} logged out.")
+
+    def _record(self, what: str, **details):
+        entry = {"t": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+                 "user": self._qp.dash.get("user", ""), "action": what, **details}
+        _local_log(entry)
+        if self._role == "modder":
+            try:
+                self._files.log(what, **details)
+            except Exception:  # noqa: BLE001 - the local copy is enough if SFTP hiccups
+                traceback.print_exc()
+
+    # ------------------------------------------------------------------ status
+    @action
+    def quick_status(self):
+        """Public A2S query: no login, safe to repeat."""
+        return _ok(**net.a2s_info())
+
+    @action
+    def qpanel_status(self):
+        return _ok(**self._qp.status())
+
+    @action
+    def server_command(self, what):
+        self._qp.command(what)
+        self._record(what)
+        return _ok(message=f"{what.capitalize()} sent to qPanel.")
+
+    @action
+    def activity(self, include_qpanel=True):
+        rows = [dict(r, origin="qPanel") for r in self._qp.activity()] if include_qpanel else []
+        if self._role == "modder":
+            for e in self._files.history()[:300]:
+                rows.append({"time": e.get("t", ""), "action": e.get("action", ""),
+                             "user": e.get("user", ""), "source": _describe(e), "origin": "panel"})
+        return _ok(rows=rows)
+
+    # ------------------------------------------------------------------ RCON
+    def _rcon(self, command: str) -> str:
+        d = self._qp.dash
+        if not d.get("rcon_password"):
+            d = self._qp.read_dashboard()
+        try:
+            return net.rcon(d["rcon_password"], command, d.get("rcon_port"))
+        except RuntimeError as e:
+            if "refused" not in str(e):
+                raise
+            d = self._qp.read_dashboard()          # password was rotated: fetch the new one
+            return net.rcon(d["rcon_password"], command, d.get("rcon_port"))
+
+    @action
+    def players(self):
+        text = self._rcon("#players")
+        sat = {}
+        if self._role == "modder":
+            sat = {name.lower(): ident for ident, name in self._files.sat_players().items()}
+        rows = []
+        for ln in text.splitlines():
+            parts = [p.strip() for p in ln.split(";")]
+            if len(parts) >= 3 and parts[0].isdigit():      # "<Player#> ; <Player UID> ; <Name>"
+                ident = parts[1] if UUID.fullmatch(parts[1]) else sat.get(";".join(parts[2:]).lower(), "")
+                rows.append({"id": parts[0], "name": ";".join(parts[2:]), "identity": ident})
+                continue
+            m = re.match(r"^\s*(\d+)\s*[;:|,\s]\s*(.+?)\s*$", ln)
+            if not m:
+                continue
+            rest = m.group(2)
+            ident = UUID.search(rest)
+            name = UUID.sub("", rest).strip(" ;:|,-\t")
+            ident = ident.group(0) if ident else sat.get(name.lower(), "")
+            rows.append({"id": m.group(1), "name": name, "identity": ident})
+        if len(rows) != getattr(self, "_last_n", -1):
+            self._last_n = len(rows)
+            print(f"[players] {len(rows)} online, {sum(1 for r in rows if r['identity'])} with Identity ID", flush=True)
+        rows = self._tracker.update(rows)
+        notes = self._notes()
+        for r in rows:
+            r["note"] = notes.get(r["identity"], "") if r["identity"] else ""
+        return _ok(raw=text, rows=rows)
+
+    @action
+    def kick(self, player_id, name=""):
+        player_id = str(int(player_id))
+        out = self._rcon(f"#kick {player_id}")
+        self._record("kick", player=name or player_id)
+        return _ok(message=out or "Kick sent.")
+
+    @action
+    def ban(self, player_id, seconds, reason, name=""):
+        player_id = str(int(player_id))
+        seconds = int(seconds)
+        reason = re.sub(r"[\r\n]", " ", str(reason))[:120]
+        out = self._rcon(f"#ban create {player_id} {seconds} {reason}".strip())
+        self._record("ban", player=name or player_id, seconds=seconds, reason=reason)
+        return _ok(message=out or "Ban sent.")
+
+    @action
+    def bans(self):
+        """Server bans via RCON '#ban list <page>' (lines 'BanID ; Player UID ; Duration')."""
+        rows, raw = [], []
+        for page in range(1, 11):
+            text = self._rcon(f"#ban list {page}")
+            raw.append(text)
+            found = 0
+            for ln in text.splitlines():
+                # This server: "- <identityId> | <name>" (the wiki's "BanID ; UID ; Duration" as fallback)
+                m = re.match(r"^\s*-\s*(\S+)\s*\|\s*(.*?)\s*$", ln)
+                if m and m.group(1).lower() != "identity":
+                    rows.append({"uid": m.group(1), "name": m.group(2)})
+                    found += 1
+                    continue
+                parts = [p.strip() for p in ln.split(";")]
+                if len(parts) >= 3 and parts[0].isdigit():
+                    rows.append({"uid": parts[1], "name": "", "duration": parts[2]})
+                    found += 1
+            pages = re.search(r"Page:\s*(\d+)\s*/\s*(\d+)", text)
+            if (pages and int(pages.group(1)) >= int(pages.group(2))) or (not pages and found < 25):
+                break
+        print(f"[bans] {len(rows)} bans, {sum(len(t.splitlines()) for t in raw)} raw lines", flush=True)
+        return _ok(rows=rows, raw="\n".join(raw))
+
+    @action
+    def unban(self, uid):
+        uid = str(uid).strip()
+        if not re.fullmatch(r"[\w-]{3,64}", uid):
+            return _err("Unexpected ban ID.")
+        out = self._rcon(f"#ban remove {uid}")
+        self._record("unban", player=uid)
+        return _ok(message=out.strip() or "Unban sent.")
+
+    @action
+    def rcon_command(self, command):
+        if self._role != "modder":
+            return _err("Only modders can send free RCON commands.")
+        out = self._rcon(command)
+        self._record("rcon", command=command)
+        return _ok(output=out)
+
+    # ------------------------------------------------------------------ v0.3: live data
+    @action
+    def dashboard(self):
+        """Polled every few seconds: public A2S status + today's peak (no qPanel request)."""
+        info = net.a2s_info()
+        self._tracker.count(info.get("players") if info else None)
+        return _ok(a2s=info, peak=self._tracker.peak_today())
+
+    @action
+    def player_history(self, hours):
+        return _ok(points=self._tracker.history(float(hours)))
+
+    @action
+    def recent_sessions(self):
+        return _ok(rows=self._tracker.recent())
+
+    def _notes(self) -> dict:
+        if self._role == "modder":
+            if time.time() - getattr(self, "_notes_t", 0) > 60:
+                self._notes_cache = self._files.read_json(NOTES, {})
+                self._notes_t = time.time()
+            return self._notes_cache
+        try:
+            return json.loads(LOCAL_NOTES.read_text("utf-8"))
+        except Exception:  # noqa: BLE001
+            return {}
+
+    @action
+    def set_player_note(self, identity, text):
+        if not UUID.fullmatch(identity or ""):
+            return _err("Notes need the player's Identity ID.")
+        text = str(text)[:1000]
+        if self._role == "modder":
+            notes = self._files.read_json(NOTES, {})
+            notes[identity] = text
+            if not text:
+                notes.pop(identity, None)
+            self._files.write_json(NOTES, notes)
+            self._notes_cache, self._notes_t = notes, time.time()
+        else:
+            notes = self._notes()
+            notes[identity] = text
+            LOCAL_NOTES.write_text(json.dumps(notes, ensure_ascii=False), "utf-8")
+        return _ok(shared=self._role == "modder")
+
+    @action
+    def presence(self, page):
+        if self._role != "modder":
+            return _ok(rows=[])
+        return _ok(rows=self._files.presence(str(page)[:40]))
+
+    def _need_sftp(self):
+        if self._role != "modder":
+            raise RuntimeError("This needs a Modder account (SFTP access).")
+
+    # ------------------------------------------------------------------ v0.3: mods
+    @action
+    def mods_state(self, fresh=False):
+        self._need_sftp()
+        game = self._files.server_config().get("game") or {}
+        on = [dict(m, on=True) for m in game.get("mods") or [] if isinstance(m, dict)]
+        live_ids = {m.get("modId") for m in on}
+        off = [dict(m, on=False) for m in self._files.read_json(MODS_OFF, []) if m.get("modId") not in live_ids]
+        mods = on + off
+        info = workshop.many([m["modId"] for m in mods if m.get("modId")], bool(fresh))
+        return _ok(mods=mods, info=info, scenario=game.get("scenarioId", ""),
+                   presets=self._files.read_json(PRESETS, []))
+
+    @action
+    def workshop_search(self, q="", page=1):
+        return _ok(**workshop.search(str(q)[:80], int(page)))
+
+    @action
+    def workshop_mod(self, mod_id):
+        return _ok(mod=workshop.details(mod_id))
+
+    @action
+    def apply_mods(self, mods, scenario="", note=""):
+        """mods: [{modId, name, version ('' = latest), on}] in load order."""
+        self._need_sftp()
+        clean = []
+        for m in mods:
+            mid = re.sub(r"[^0-9A-Fa-f]", "", str(m.get("modId", ""))).upper()
+            if len(mid) != 16:
+                return _err(f"Bad mod ID: {m.get('modId')}")
+            clean.append({"modId": mid, "name": str(m.get("name", ""))[:120],
+                          "version": str(m.get("version") or "")[:30], "on": bool(m.get("on", True))})
+
+        def change(cfg):
+            game = cfg.setdefault("game", {})
+            old = {x.get("modId"): x for x in game.get("mods") or [] if isinstance(x, dict)}
+            new = []
+            for m in clean:
+                if not m["on"]:
+                    continue
+                e = dict(old.get(m["modId"], {}))
+                e["modId"], e["name"] = m["modId"], m["name"] or e.get("name", "")
+                if m["version"]:
+                    e["version"] = m["version"]
+                else:
+                    e.pop("version", None)
+                new.append(e)
+            game["mods"] = new
+            if scenario:
+                game["scenarioId"] = str(scenario)
+        self._files.edit_server_config(change, note or "mods changed in the panel")
+        self._files.write_json(MODS_OFF, [{k: m[k] for k in ("modId", "name", "version")} for m in clean if not m["on"]])
+        on = sum(1 for m in clean if m["on"])
+        self._record("mods", on=on, off=len(clean) - on, scenario=bool(scenario), note=note)
+        return _ok(message=f"Saved: {on} mods on. They load at the next restart.")
+
+    @action
+    def save_presets(self, presets):
+        self._need_sftp()
+        self._files.write_json(PRESETS, presets[:50])
+        self._record("presets", count=len(presets))
+        return _ok()
+
+    # ------------------------------------------------------------------ v0.3: server config form
+    @action
+    def config_form(self):
+        self._need_sftp()
+        cfg = self._files.server_config()
+        reg = self._files.registry()
+        names = {r.get("identity"): r.get("name") for r in reg.values() if r.get("identity")}
+        vals = {p: _get(cfg, p) for p in CFG_FIELDS}
+        admins = [{"id": i, "name": names.get(i) or self._tracker.name_of(i)} for i in vals["game.admins"] or []]
+        return _ok(values=vals, admins=admins,
+                   ports={"game": cfg.get("bindPort") or cfg.get("publicPort"), "a2s": (cfg.get("a2s") or {}).get("port"),
+                          "rcon": (cfg.get("rcon") or {}).get("port")},
+                   has_password_admin=bool(_get(cfg, "game.passwordAdmin")), has_rcon=bool(_get(cfg, "rcon.password")))
+
+    @action
+    def config_save(self, changes, note=""):
+        self._need_sftp()
+        clean = {}
+        for k, v in dict(changes).items():
+            kind = CFG_FIELDS.get(k)
+            if not kind:
+                return _err(f"Can't change {k} here.")
+            v = kind(v) if kind is not list else list(v)
+            if k == "game.maxPlayers" and not 1 <= v <= 128:
+                return _err("Max players must be 1 to 128.")
+            if k == "game.admins":
+                if any(not UUID.fullmatch(str(i)) for i in v):
+                    return _err("Every admin must be an Identity ID.")
+                if len(v) > 20:
+                    return _err("The admins list holds at most 20 IDs.")
+            clean[k] = v
+
+        def change(cfg):
+            for k, v in clean.items():
+                _set(cfg, k, v)
+        self._files.edit_server_config(change, note or "config: " + ", ".join(clean))
+        self._record("config", fields=", ".join(clean), note=note)
+        return _ok(message="Saved. Applies at the next restart.")
+
+    @action
+    def config_reveal(self, which):
+        self._need_sftp()
+        cfg = self._files.server_config()
+        return _ok(value=_get(cfg, "rcon.password" if which == "rcon" else "game.passwordAdmin") or "")
+
+    @action
+    def config_new_password(self, which):
+        self._owner()
+        key = "rcon.password" if which == "rcon" else "game.passwordAdmin"
+
+        def change(cfg):
+            _set(cfg, key, secrets.token_urlsafe(18))
+        self._files.edit_server_config(change, f"new {which} password")
+        if which == "rcon":
+            self._qp.dash["rcon_password"] = ""
+        self._record("new-password", which=which)
+        return _ok(message="New password written. It applies at the next restart.")
+
+    # ------------------------------------------------------------------ files (modders)
+    @action
+    def list_dir(self, path):
+        return _ok(path=path, rows=self._files.listdir(path))
+
+    @action
+    def open_file(self, path, take_over=False):
+        return _ok(**self._files.open(path, take_over))
+
+    @action
+    def renew_lock(self, path):
+        return _ok(held=self._files.renew(path))
+
+    @action
+    def close_file(self, path):
+        self._files.release(path)
+        return _ok()
+
+    @action
+    def save_file(self, path, text, fp, note=""):
+        try:
+            new_fp = self._files.save(path, text, fp, note)
+        except ValueError as e:
+            return _err(f"Not valid JSON, nothing saved: {e}")
+        return _ok(fp=new_fp)
+
+    @action
+    def file_new(self, folder, name, kind="file"):
+        self._need_sftp()
+        name = str(name).strip()
+        if not name or "/" in name or "\\" in name or name in (".", ".."):
+            return _err("Give it a name without / or \\.")
+        path = f"{folder.rstrip('/')}/{name}"
+        (self._files.new_folder if kind == "folder" else self._files.new_file)(path)
+        return _ok(path=path)
+
+    @action
+    def file_rename(self, path, name):
+        self._need_sftp()
+        name = str(name).strip()
+        if not name or "/" in name or "\\" in name or name in (".", ".."):
+            return _err("Give it a name without / or \\.")
+        dst = f"{path.rsplit('/', 1)[0]}/{name}"
+        self._files.rename(path, dst)
+        return _ok(path=dst)
+
+    @action
+    def file_delete(self, path):
+        self._need_sftp()
+        kept = self._files.delete(path)
+        return _ok(kept=kept)
+
+    @action
+    def file_upload(self, folder):
+        """Opens a Windows file picker; the chosen files are copied into `folder` (overwrites keep a backup)."""
+        self._need_sftp()
+        picked = self._win.create_file_dialog(webview.FileDialog.OPEN, allow_multiple=True) or []
+        done = []
+        for p in picked:
+            p = pathlib.Path(p)
+            if p.stat().st_size > 200_000_000:
+                return _err(f"{p.name} is over 200 MB.")
+            done.append(self._files.upload(folder, p.name, p.read_bytes()))
+        return _ok(paths=done)
+
+    @action
+    def open_workshop(self, mod_id):
+        """Opens the mod's Workshop page in the normal web browser (only Workshop links)."""
+        import webbrowser
+        mid = re.sub(r"[^0-9A-Fa-f]", "", str(mod_id)).upper()
+        if len(mid) != 16:
+            return _err("Bad mod ID.")
+        webbrowser.open(f"https://reforger.armaplatform.com/workshop/{mid}")
+        return _ok()
+
+    @action
+    def open_link(self, url):
+        """Opens a web link from a mod description in the normal web browser."""
+        import webbrowser
+        url = str(url)
+        if not re.match(r"^https?://[^\s]+$", url):
+            return _err("Only web links can be opened.")
+        webbrowser.open(url)
+        return _ok()
+
+    @action
+    def ui_prefs(self, key=None, value=None):
+        """Theme and layout choices, kept in the panel's local folder so they survive restarts."""
+        f = settings.LOCAL_DIR / "ui.json"
+        try:
+            prefs = json.loads(f.read_text("utf-8")) if f.exists() else {}
+        except Exception:  # noqa: BLE001 - a broken prefs file just resets the look
+            prefs = {}
+        if key in ("theme", "density") and isinstance(value, str) and re.fullmatch(r"[a-z]{2,12}", value):
+            prefs[key] = value
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(json.dumps(prefs), "utf-8")
+        return _ok(prefs=prefs)
+
+    @action
+    def trash_list(self):
+        self._need_sftp()
+        return _ok(rows=self._files.trash())
+
+    @action
+    def trash_restore(self, name, replace=False):
+        self._need_sftp()
+        return _ok(**self._files.restore(name, bool(replace)))
+
+    @action
+    def file_download(self, path):
+        """Asks where to save on this PC, then copies the file there."""
+        self._need_sftp()
+        name = path.rsplit("/", 1)[-1]
+        dest = self._win.create_file_dialog(webview.FileDialog.SAVE, save_filename=name)
+        if not dest:
+            return _ok(saved="")
+        dest = dest if isinstance(dest, str) else dest[0]
+        pathlib.Path(dest).write_bytes(self._files.read_raw(path))
+        return _ok(saved=dest)
+
+    @action
+    def reveal_local(self, path):
+        import subprocess
+        subprocess.Popen(["explorer", "/select,", str(pathlib.Path(path))])
+        return _ok()
+
+    @action
+    def list_backups(self, path):
+        return _ok(rows=self._files.backups(path))
+
+    @action
+    def read_backup(self, path, name):
+        return _ok(text=self._files.backup_text(path, name))
+
+    @action
+    def locks(self):
+        return _ok(rows=self._files.locks())
+
+    @action
+    def console_tail(self):
+        r = self._files.console_tail()
+        r["text"] = SECRET_LINE.sub(lambda m: m.group(1) + m.group(2) + "<hidden>", r["text"])
+        if r["reset"]:
+            print(f"[console_tail] following {r['file']}, first read {len(r['text'])} chars", flush=True)
+        return _ok(**r)
+
+    # ------------------------------------------------------------------ updates
+    @action
+    def update_check(self):
+        return _ok(**update.check())
+
+    @action
+    def update_now(self):
+        out = update.upgrade_and_restart()
+        threading.Timer(2.0, lambda: [w.destroy() for w in list(webview.windows)]).start()
+        return _ok(message="Updated. The new version is starting; this window closes.", output=out)
+
+    @action
+    def make_shortcut(self):
+        return _ok(message=f"Shortcut created: {update.make_shortcut()}")
+
+    # ------------------------------------------------------------------ owner tools
+    def _owner(self):
+        if not self._qp.public_dash().get("is_owner"):
+            raise RuntimeError("Only the qPanel owner account can do this.")
+        if self._role != "modder":
+            raise RuntimeError("The owner account needs SFTP access for this (the server config).")
+
+    @action
+    def owner_overview(self):
+        self._owner()
+        users = self._subs.list()
+        reg = self._files.registry()
+        cfg = self._files.server_config()
+        admin_ids = list((cfg.get("game") or {}).get("admins") or [])
+        for u in users:
+            r = reg.get(u["name"].lower(), {})
+            u["group"] = r.get("group", "")
+            u["identity"] = r.get("identity", "")
+            u["in_admins"] = bool(u["identity"]) and u["identity"] in admin_ids
+        known = {r.get("identity") for r in reg.values()}
+        others = [i for i in admin_ids if i not in known]
+        # Does qPanel's dashboard show the RCON password that's in the config? (only a yes/no)
+        dash_pw = self._qp.read_dashboard().get("rcon_password", "")
+        rcon_in_sync = dash_pw == (cfg.get("rcon") or {}).get("password", "")
+        return _ok(users=users, admin_ids=admin_ids, other_admin_ids=others,
+                   groups=list(PERMISSIONS), rcon_in_sync=rcon_in_sync)
+
+    @action
+    def owner_user_details(self, uid):
+        self._owner()
+        return _ok(**self._subs.details(uid))
+
+    @action
+    def owner_add(self, name, group, identity=""):
+        """One click: qPanel sub-user with the group's rights + Identity ID in the admins list."""
+        self._owner()
+        name, identity = name.strip(), identity.strip()
+        if identity and not UUID.fullmatch(identity):
+            return _err("That doesn't look like an Identity ID (xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx).")
+        if any(u["name"].lower() == name.lower() for u in self._subs.list()):
+            return _err(f"A sub-user called {name} already exists.")
+        password = secrets.token_urlsafe(12)
+        uid = self._subs.create(name, password, group)
+        got = self._subs.details(uid)
+        missing = sorted(set(PERMISSIONS[group]) - set(got["permissions"]))
+        extra = sorted(set(got["permissions"]) - set(PERMISSIONS[group]))
+        if identity:
+            self._set_admin_id(identity, add=True, who=name)
+        reg = self._files.registry()
+        reg[name.lower()] = {"name": name, "group": group, "identity": identity,
+                             "added": datetime.date.today().isoformat(), "by": self._qp.dash.get("user")}
+        self._files.save_registry(reg)
+        self._record("add-person", person=name, group=group, identity=bool(identity))
+        warn = ""
+        if missing or extra:
+            warn = f"Check rights in qPanel: missing {missing or '-'}, extra {extra or '-'}."
+        return _ok(user_id=uid, password=password, warning=warn,
+                   message=f"{name} added as {group}." + (" In-game admin from the next restart." if identity else ""))
+
+    @action
+    def owner_remove(self, uid, name, rotate=True):
+        """One click: delete the sub-user, drop their Identity ID, new RCON + admin passwords."""
+        self._owner()
+        if name.lower() == self._qp.dash.get("user", "").lower():
+            return _err("You can't remove yourself.")
+        self._subs.delete(uid)
+        reg = self._files.registry()
+        entry = reg.pop(name.lower(), {})
+        self._files.save_registry(reg)
+        if entry.get("identity"):
+            self._set_admin_id(entry["identity"], add=False, who=name)
+        if rotate:
+            self._rotate(f"removed {name}")
+        self._record("remove-person", person=name, passwords_changed=bool(rotate))
+        return _ok(message=f"{name} removed: qPanel and SFTP access ended now."
+                   + (" Restart the server to end their in-game admin and the old RCON password." if rotate
+                      else " Passwords were NOT changed."))
+
+    @action
+    def owner_set_group(self, uid, name, group):
+        self._owner()
+        self._subs.set_group(uid, group)
+        reg = self._files.registry()
+        reg.setdefault(name.lower(), {"name": name})["group"] = group
+        self._files.save_registry(reg)
+        self._record("change-group", person=name, group=group)
+        return _ok(**self._subs.details(uid))
+
+    @action
+    def owner_set_active(self, uid, name, active):
+        self._owner()
+        self._subs.set_status(uid, bool(active))
+        self._record("activate" if active else "suspend", person=name)
+        return _ok(**self._subs.details(uid))
+
+    @action
+    def owner_set_identity(self, name, identity):
+        self._owner()
+        identity = identity.strip()
+        if identity and not UUID.fullmatch(identity):
+            return _err("That doesn't look like an Identity ID.")
+        reg = self._files.registry()
+        entry = reg.setdefault(name.lower(), {"name": name})
+        old = entry.get("identity", "")
+        if old and old != identity:
+            self._set_admin_id(old, add=False, who=name)
+        if identity:
+            self._set_admin_id(identity, add=True, who=name)
+        entry["identity"] = identity
+        self._files.save_registry(reg)
+        self._record("set-identity", person=name)
+        return _ok(message="Saved. Applies at the next restart.")
+
+    @action
+    def owner_remove_admin_id(self, identity):
+        self._owner()
+        self._set_admin_id(identity, add=False, who="(unlinked)")
+        self._record("remove-admin-id", identity=identity[:8] + "…")
+        return _ok(message="Removed from the admins list. Applies at the next restart.")
+
+    @action
+    def owner_rotate(self):
+        self._owner()
+        self._rotate("manual")
+        self._record("rotate-passwords")
+        return _ok(message="New RCON and admin passwords written. They apply at the next restart.")
+
+    def _set_admin_id(self, identity, add, who):
+        def change(cfg):
+            game = cfg.setdefault("game", {})
+            ids = list(game.get("admins") or [])
+            if add and identity not in ids:
+                if len(ids) >= 20:
+                    raise RuntimeError("The admins list is full (20).")
+                ids.append(identity)
+            if not add:
+                ids = [i for i in ids if i != identity]
+            game["admins"] = ids
+        self._files.edit_server_config(change, f"{'add' if add else 'remove'} admin ID ({who})")
+
+    def _rotate(self, why):
+        def change(cfg):
+            cfg.setdefault("game", {})["passwordAdmin"] = secrets.token_urlsafe(18)
+            cfg.setdefault("rcon", {})["password"] = secrets.token_urlsafe(18)
+        self._files.edit_server_config(change, f"new RCON + admin passwords ({why})")
+        self._qp.dash["rcon_password"] = ""   # re-read from qPanel on next use
+
+
+NOTES = f"{settings.PANEL_DIR}/notes.json"
+MODS_OFF = f"{settings.PANEL_DIR}/mods-off.json"
+PRESETS = f"{settings.PANEL_DIR}/presets.json"
+LOCAL_NOTES = settings.LOCAL_DIR / "notes.json"
+CFG_FIELDS = {
+    "game.name": str, "game.password": str, "game.maxPlayers": int, "game.visible": bool,
+    "game.crossPlatform": bool, "game.supportedPlatforms": list, "game.scenarioId": str,
+    "game.gameProperties.serverMaxViewDistance": int, "game.gameProperties.networkViewDistance": int,
+    "game.gameProperties.disableThirdPerson": bool, "game.gameProperties.fastValidation": bool,
+    "game.gameProperties.battlEye": bool, "operating.lobbyPlayerSynchronise": bool,
+    "operating.playerSaveTime": int, "operating.aiLimit": int, "game.admins": list,
+}
+
+
+def _get(cfg: dict, path: str):
+    cur = cfg
+    for part in path.split("."):
+        if not isinstance(cur, dict):
+            return None
+        cur = cur.get(part)
+    return cur
+
+
+def _set(cfg: dict, path: str, value):
+    parts = path.split(".")
+    cur = cfg
+    for part in parts[:-1]:
+        cur = cur.setdefault(part, {})
+    cur[parts[-1]] = value
+
+
+def _describe(e: dict) -> str:
+    keys = [k for k in e if k not in ("t", "user", "action")]
+    return ", ".join(f"{k}: {e[k]}" for k in keys if e[k] not in ("", None))
+
+
+def main():
+    settings.BROWSER_PROFILE.mkdir(parents=True, exist_ok=True)
+    api = Api()
+    qp_win = webview.create_window("qPanel (log in here)", f"{settings.QP}/",  # NOT the service page: its live console never finishes loading
+                                   width=1100, height=800, x=120, y=80, js_api=api._qp.bridge)
+    api._qp.attach(qp_win)
+    api._win = webview.create_window(f"Reforger Panel {__version__}", str(UI), js_api=api,
+                          width=1250, height=850, min_size=(900, 600), text_select=True)
+    webview.start(private_mode=False, storage_path=str(settings.BROWSER_PROFILE), http_server=True)
+
+
+if __name__ == "__main__":
+    main()

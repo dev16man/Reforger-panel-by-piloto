@@ -1,0 +1,564 @@
+"""SFTP for modders: browse, edit with locks, safe save with backups, shared activity log, console tail.
+
+Shared state lives on the server under panel/ (see docs/design-sftp-rcon.md):
+  panel/locks/<file-id>.lock        who is editing what, until when
+  panel/log/<YYYY-MM>/<user>.jsonl  one line per action, one file per person
+  panel/backups/<file-id>/<stamp>   copy taken before every save
+"""
+import asyncio
+import datetime
+import hashlib
+import json
+import posixpath
+import re
+import threading
+import time
+
+import asyncssh
+
+from . import settings
+
+P = settings.PANEL_DIR
+MAX_EDIT_BYTES = 5_000_000
+
+
+def _now() -> float:
+    return time.time()
+
+
+def _file_id(path: str) -> str:
+    return path.strip("/").replace("/", "__")
+
+
+class Conflict(Exception):
+    pass
+
+
+class Files:
+    def __init__(self):
+        self._loop = asyncio.new_event_loop()
+        threading.Thread(target=self._loop.run_forever, daemon=True).start()
+        self._user = ""
+        self._pw = ""
+        self._conn = None
+        self._sftp = None
+        self._last_use = 0.0
+        self._console = {"path": "", "offset": 0}
+        self._idle_watch()
+
+    # ------------------------------------------------------------------ plumbing
+    def set_login(self, user: str, password: str):
+        if (user, password) != (self._user, self._pw):
+            self._user, self._pw = user, password
+            self.run(self._close())
+
+    @property
+    def user(self):
+        return self._user
+
+    def run(self, coro, timeout=60):
+        return asyncio.run_coroutine_threadsafe(coro, self._loop).result(timeout)
+
+    def _idle_watch(self):
+        async def watch():
+            while True:
+                await asyncio.sleep(10)
+                if self._conn and _now() - self._last_use > 60:   # close idle connections
+                    await self._close()
+        asyncio.run_coroutine_threadsafe(watch(), self._loop)
+
+    async def _close(self):
+        conn, self._conn, self._sftp = self._conn, None, None
+        if conn:
+            conn.close()
+
+    async def _s(self):
+        self._last_use = _now()
+        if self._sftp:
+            return self._sftp
+        if not (self._user and self._pw):
+            raise RuntimeError("No SFTP access for this account (admins don't have FTP).")
+        conn = await asyncssh.connect(settings.HOST, settings.SFTP_PORT, username=self._user,
+                                      password=self._pw, known_hosts=None,
+                                      kex_algs=settings.SFTP_KEX)
+        fp = conn.get_server_host_key().get_fingerprint("sha256")
+        if fp != settings.SFTP_HOST_KEY_SHA256:
+            conn.close()
+            raise RuntimeError(f"SFTP server key changed ({fp}). Not connecting: tell the owner.")
+        self._conn, self._sftp = conn, await conn.start_sftp_client()
+        for d in ("locks", "log", "backups"):
+            await self._sftp.makedirs(f"{P}/{d}", exist_ok=True)
+        return self._sftp
+
+    async def _read_bytes(self, path) -> bytes:
+        s = await self._s()
+        async with s.open(path, "rb") as f:
+            return await f.read()
+
+    async def _write_bytes(self, path, data: bytes, mode="wb"):
+        s = await self._s()
+        async with s.open(path, mode) as f:
+            await f.write(data)
+
+    # ------------------------------------------------------------------ activity log
+    async def _log(self, action: str, **details):
+        entry = {"t": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+                 "user": self._user, "action": action, **details}
+        month = datetime.date.today().strftime("%Y-%m")
+        s = await self._s()
+        await s.makedirs(f"{P}/log/{month}", exist_ok=True)
+        await self._write_bytes(f"{P}/log/{month}/{self._user.lower()}.jsonl",
+                                (json.dumps(entry, ensure_ascii=False) + "\n").encode(), "ab")
+
+    def log(self, action: str, **details):
+        self.run(self._log(action, **details))
+
+    async def _history(self, months=2) -> list[dict]:
+        s = await self._s()
+        out = []
+        day = datetime.date.today().replace(day=1)
+        for _ in range(months):
+            folder = f"{P}/log/{day:%Y-%m}"
+            try:
+                names = [e.filename for e in await s.readdir(folder) if e.filename.endswith(".jsonl")]
+            except asyncssh.SFTPNoSuchFile:
+                names = []
+            for n in names:
+                for ln in (await self._read_bytes(f"{folder}/{n}")).decode("utf-8", "replace").splitlines():
+                    try:
+                        out.append(json.loads(ln))
+                    except ValueError:
+                        pass
+            day = (day - datetime.timedelta(days=1)).replace(day=1)
+        return sorted(out, key=lambda e: e.get("t", ""), reverse=True)
+
+    def history(self):
+        return self.run(self._history())
+
+    # ------------------------------------------------------------------ browsing
+    async def _list(self, path):
+        s = await self._s()
+        rows = []
+        for e in await s.readdir(path or "."):
+            if e.filename in (".", ".."):
+                continue
+            rows.append({"name": e.filename,
+                         "dir": e.attrs.type == asyncssh.FILEXFER_TYPE_DIRECTORY,
+                         "size": e.attrs.size or 0, "mtime": e.attrs.mtime or 0})
+        return sorted(rows, key=lambda r: (not r["dir"], r["name"].lower()))
+
+    def listdir(self, path):
+        return self.run(self._list(path))
+
+    async def _stat_fp(self, path) -> dict:
+        s = await self._s()
+        a = await s.stat(path)
+        data = await self._read_bytes(path)
+        return {"size": a.size, "mtime": a.mtime, "sha": hashlib.sha256(data).hexdigest()}, data
+
+    # ------------------------------------------------------------------ locks
+    async def _lock_info(self, path):
+        try:
+            return json.loads(await self._read_bytes(f"{P}/locks/{_file_id(path)}.lock"))
+        except (asyncssh.SFTPNoSuchFile, ValueError):
+            return None
+
+    async def _acquire(self, path, take_over=False):
+        lock = f"{P}/locks/{_file_id(path)}.lock"
+        mine = {"user": self._user, "file": path, "since": _now(),
+                "expires": _now() + settings.LOCK_SECONDS}
+        for _ in range(2):
+            try:
+                await self._write_bytes(lock, json.dumps(mine).encode(), "xb")   # only if absent
+                return None
+            except (asyncssh.SFTPFailure, asyncssh.SFTPFileAlreadyExists):
+                held = await self._lock_info(path)
+                if held and held.get("user", "").lower() == self._user.lower():
+                    await self._write_bytes(lock, json.dumps(mine).encode())
+                    return None
+                if held and held.get("expires", 0) > _now() and not take_over:
+                    return held
+                s = await self._s()
+                await s.remove(lock)
+                if take_over and held:
+                    await self._log("lock-takeover", file=path, from_user=held.get("user"))
+        return await self._lock_info(path)
+
+    def renew(self, path):
+        async def go():
+            held = await self._lock_info(path)
+            if not held or held.get("user", "").lower() != self._user.lower():
+                return False
+            held["expires"] = _now() + settings.LOCK_SECONDS
+            await self._write_bytes(f"{P}/locks/{_file_id(path)}.lock", json.dumps(held).encode())
+            return True
+        return self.run(go())
+
+    def release(self, path):
+        async def go():
+            held = await self._lock_info(path)
+            if held and held.get("user", "").lower() == self._user.lower():
+                s = await self._s()
+                await s.remove(f"{P}/locks/{_file_id(path)}.lock")
+        self.run(go())
+
+    def locks(self) -> list[dict]:
+        async def go():
+            s = await self._s()
+            out = []
+            for e in await s.readdir(f"{P}/locks"):
+                if e.filename.endswith(".lock"):
+                    try:
+                        info = json.loads(await self._read_bytes(f"{P}/locks/{e.filename}"))
+                        if info.get("expires", 0) > _now():
+                            out.append(info)
+                    except (ValueError, asyncssh.SFTPError):
+                        pass
+            return out
+        return self.run(go())
+
+    # ------------------------------------------------------------------ open / save
+    def open(self, path, take_over=False) -> dict:
+        async def go():
+            fp, data = await self._stat_fp(path)
+            if len(data) > MAX_EDIT_BYTES:
+                raise RuntimeError("File too big to edit in the panel.")
+            try:
+                text = data.decode("utf-8")
+            except UnicodeDecodeError:
+                raise RuntimeError("Not a text file.") from None
+            held = await self._acquire(path, take_over)
+            return {"path": path, "text": text, "fp": fp,
+                    "locked_by": held.get("user") if held else None,
+                    "json_ok": _json_ok(path, text)}
+        return self.run(go())
+
+    def save(self, path, text, fp, note="") -> dict:
+        async def go():
+            held = await self._lock_info(path)
+            if not held or held.get("user", "").lower() != self._user.lower():
+                raise Conflict("You don't hold the edit lock any more (someone took over?). "
+                               "Copy your changes, reopen the file and try again.")
+            cur_fp, cur = await self._stat_fp(path)
+            if cur_fp["sha"] != fp["sha"]:
+                raise Conflict("The file changed on the server since you opened it. "
+                               "Not saved. Reopen it to see the new version.")
+            if path.lower().endswith(".json") and _json_ok(path, cur.decode("utf-8", "replace")):
+                json.loads(text)   # raises ValueError -> shown to the person, nothing written
+            stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+            bdir = f"{P}/backups/{_file_id(path)}"
+            s = await self._s()
+            await s.makedirs(bdir, exist_ok=True)
+            await self._write_bytes(f"{bdir}/{stamp}-{self._user.lower()}", cur)
+            tmp = path + ".panel-tmp"
+            new = text.encode("utf-8")
+            await self._write_bytes(tmp, new)
+            await s.remove(path)          # Rebex has no atomic replace
+            await s.rename(tmp, path)
+            new_fp, _ = await self._stat_fp(path)
+            await self._log("save", file=path, note=note, bytes_before=len(cur), bytes_after=len(new),
+                            backup=f"{bdir}/{stamp}-{self._user.lower()}")
+            return new_fp
+        return self.run(go())
+
+    def backups(self, path) -> list[str]:
+        async def go():
+            s = await self._s()
+            try:
+                return sorted((e.filename for e in await s.readdir(f"{P}/backups/{_file_id(path)}")
+                               if e.filename not in (".", "..")), reverse=True)
+            except asyncssh.SFTPNoSuchFile:
+                return []
+        return self.run(go())
+
+    def backup_text(self, path, name) -> str:
+        return self.run(self._read_bytes(f"{P}/backups/{_file_id(path)}/{name}")).decode("utf-8", "replace")
+
+
+    # ------------------------------------------------------------------ file actions (v0.3)
+    def _guard(self, path):
+        p = path.strip("/")
+        if not p or "/" not in p and p == settings.SERVER_DIR.strip("/"):
+            raise RuntimeError("Can't change the server's top folder.")
+        if p == P.strip("/") or p.startswith(P.strip("/") + "/"):
+            raise RuntimeError("The panel/ folder holds the team's shared panel data. It can't be changed from here.")
+
+    async def _not_locked_by_other(self, path):
+        held = await self._lock_info(path)
+        if held and held.get("expires", 0) > _now() and held.get("user", "").lower() != self._user.lower():
+            raise Conflict(f"{held.get('user')} has {posixpath.basename(path)} open. Ask them to close it first.")
+
+    async def _exists(self, path) -> bool:
+        s = await self._s()
+        try:
+            await s.stat(path)
+            return True
+        except asyncssh.SFTPNoSuchFile:
+            return False
+
+    def new_file(self, path, text=""):
+        self._guard(path)
+
+        async def go():
+            if await self._exists(path):
+                raise RuntimeError(f"{posixpath.basename(path)} already exists.")
+            await self._write_bytes(path, text.encode("utf-8"))
+            await self._log("new-file", file=path)
+        self.run(go())
+
+    def new_folder(self, path):
+        self._guard(path)
+
+        async def go():
+            if await self._exists(path):
+                raise RuntimeError(f"{posixpath.basename(path)} already exists.")
+            s = await self._s()
+            await s.mkdir(path)
+            await self._log("new-folder", file=path)
+        self.run(go())
+
+    def rename(self, src, dst):
+        if src.strip("/") == settings.SERVER_CONFIG:
+            raise RuntimeError("server_config.json can't be renamed: the server needs it.")
+        self._guard(src)
+        self._guard(dst)
+
+        async def go():
+            await self._not_locked_by_other(src)
+            if await self._exists(dst):
+                raise RuntimeError(f"{posixpath.basename(dst)} already exists there.")
+            s = await self._s()
+            await s.rename(src, dst)
+            await self._log("rename", file=src, to=dst)
+        self.run(go())
+
+    def delete(self, path):
+        """Files go to panel/trash first (a copy you can get back); folders must be empty."""
+        self._guard(path)
+        if path.strip("/") == settings.SERVER_CONFIG:
+            raise RuntimeError("server_config.json can't be deleted: the server needs it.")
+
+        async def go():
+            s = await self._s()
+            a = await s.stat(path)
+            if a.type == asyncssh.FILEXFER_TYPE_DIRECTORY:
+                if [e for e in await s.readdir(path) if e.filename not in (".", "..")]:
+                    raise RuntimeError("The folder isn't empty. Delete what's inside first.")
+                await s.rmdir(path)
+                await self._log("delete", file=path, folder=True)
+                return ""
+            await self._not_locked_by_other(path)
+            stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+            keep = f"{P}/trash/{stamp}-{self._user.lower()}__{_file_id(path)}"
+            await s.makedirs(f"{P}/trash", exist_ok=True)
+            await self._write_bytes(keep, await self._read_bytes(path))
+            await s.remove(path)
+            await self._log("delete", file=path, kept=keep)
+            return keep
+        return self.run(go())
+
+    def upload(self, folder, name, data: bytes):
+        path = f"{folder.rstrip('/')}/{name}"
+        self._guard(path)
+
+        async def go():
+            await self._not_locked_by_other(path)
+            s = await self._s()
+            if await self._exists(path):
+                stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+                bdir = f"{P}/backups/{_file_id(path)}"
+                await s.makedirs(bdir, exist_ok=True)
+                await self._write_bytes(f"{bdir}/{stamp}-{self._user.lower()}", await self._read_bytes(path))
+                await s.remove(path)
+            await self._write_bytes(path, data)
+            await self._log("upload", file=path, bytes=len(data))
+        self.run(go(), timeout=600)
+        return path
+
+    def trash(self) -> list[dict]:
+        """Deleted files, newest first, with where they came from (taken from the activity log when possible)."""
+        async def go():
+            s = await self._s()
+            try:
+                entries = [e for e in await s.readdir(f"{P}/trash") if e.filename not in (".", "..")]
+            except asyncssh.SFTPNoSuchFile:
+                return []
+            origin = {e.get("kept"): e.get("file") for e in await self._history(months=12) if e.get("action") == "delete" and e.get("kept")}
+            out = []
+            for e in entries:
+                m = re.match(r"^(\d{8}-\d{6})-(.+?)__(.+)$", e.filename)
+                if not m:
+                    continue
+                keep = f"{P}/trash/{e.filename}"
+                out.append({"name": e.filename, "stamp": m.group(1), "user": m.group(2), "size": e.attrs.size or 0,
+                            "path": origin.get(keep) or m.group(3).replace("__", "/")})
+            return sorted(out, key=lambda r: r["stamp"], reverse=True)
+        return self.run(go())
+
+    def restore(self, name, replace=False) -> dict:
+        """Put a trashed file back where it was. If a file is there now, it is only replaced when asked (and backed up)."""
+        if "/" in name or name in (".", ".."):
+            raise RuntimeError("Bad trash entry.")
+        item = next((t for t in self.trash() if t["name"] == name), None)
+        if not item:
+            raise RuntimeError("That file isn't in the trash any more.")
+        path = item["path"]
+        self._guard(path)
+
+        async def go():
+            s = await self._s()
+            keep = f"{P}/trash/{name}"
+            if await self._exists(path):
+                if not replace:
+                    return {"exists": True, "path": path}
+                await self._not_locked_by_other(path)
+                stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+                bdir = f"{P}/backups/{_file_id(path)}"
+                await s.makedirs(bdir, exist_ok=True)
+                await self._write_bytes(f"{bdir}/{stamp}-{self._user.lower()}", await self._read_bytes(path))
+                await s.remove(path)
+            folder = posixpath.dirname(path)
+            if not await self._exists(folder):   # the server refuses mkdir on folders that already exist at the top
+                await s.makedirs(folder, exist_ok=True)
+            await self._write_bytes(path, await self._read_bytes(keep))
+            await s.remove(keep)
+            await self._log("restore", file=path, replaced=bool(replace))
+            return {"exists": False, "path": path}
+        return self.run(go())
+
+    def read_raw(self, path) -> bytes:
+        return self.run(self._read_bytes(path), timeout=600)
+
+    # ------------------------------------------------------------------ server config / console
+    def server_config(self) -> dict:
+        return json.loads(self.run(self._read_bytes(settings.SERVER_CONFIG)).decode("utf-8-sig"))
+
+    def console_tail(self, max_bytes=60_000) -> dict:
+        """New console.log text since the last call (starts with the last ~60 KB)."""
+        async def go():
+            s = await self._s()
+            dirs = sorted(e.filename for e in await s.readdir(settings.LOGS_DIR)
+                          if e.filename.startswith("logs_"))
+            if not dirs:
+                return {"file": "", "text": "", "reset": False}
+            path = f"{settings.LOGS_DIR}/{dirs[-1]}/console.log"
+            size = (await s.stat(path)).size or 0
+            reset = path != self._console["path"] or size < self._console["offset"]
+            if reset:
+                self._console = {"path": path, "offset": max(0, size - max_bytes)}
+            start = self._console["offset"]
+            if size <= start:
+                return {"file": dirs[-1], "text": "", "reset": reset}
+            async with s.open(path, "rb") as f:
+                await f.seek(start)
+                data = await f.read(min(size - start, 2_000_000))
+            self._console["offset"] = start + len(data)
+            return {"file": dirs[-1], "text": data.decode("utf-8", "replace"), "reset": reset}
+        return self.run(go())
+
+
+def _json_ok(path, text) -> bool:
+    if not path.lower().endswith(".json"):
+        return False
+    try:
+        json.loads(text)
+        return True
+    except ValueError:
+        return False
+
+
+# ====================================================================== v0.2 additions
+SAT_STATS = f"{settings.PROFILE_DIR}/profile/ServerAdminTools_Stats.json"
+REGISTRY = f"{P}/admins.json"     # who is who: qPanel name -> group, Identity ID
+
+
+def _sat_players(self) -> dict:
+    """{identityId: name} of players online, from Server Admin Tools' stats file (every 30 s)."""
+    try:
+        data = json.loads(self.run(self._read_bytes(SAT_STATS)).decode("utf-8-sig"))
+    except Exception:  # noqa: BLE001 - mod missing or file mid-write: just no IDs
+        return {}
+    players = data.get("connected_players") or {}
+    return {str(k): str(v) for k, v in players.items()} if isinstance(players, dict) else {}
+
+
+def _edit_server_config(self, change, note: str) -> dict:
+    """Lock, read, change (a function on the parsed JSON), check, back up, save, unlock."""
+    path = settings.SERVER_CONFIG
+    opened = self.open(path)
+    if opened["locked_by"]:
+        raise Conflict(f"{opened['locked_by']} is editing the server config right now. Try again later.")
+    try:
+        cfg = json.loads(opened["text"])
+        result = change(cfg)
+        text = json.dumps(cfg, indent=4, ensure_ascii=False) + "\n"
+        self.save(path, text, opened["fp"], note)
+        return result
+    finally:
+        self.release(path)
+
+
+def _registry(self) -> dict:
+    try:
+        return json.loads(self.run(self._read_bytes(REGISTRY)).decode("utf-8"))
+    except Exception:  # noqa: BLE001 - not created yet
+        return {}
+
+
+def _save_registry(self, reg: dict):
+    self.run(self._write_bytes(REGISTRY, json.dumps(reg, indent=2, ensure_ascii=False).encode()))
+
+
+Files.sat_players = _sat_players
+Files.edit_server_config = _edit_server_config
+Files.registry = _registry
+Files.save_registry = _save_registry
+
+
+# ====================================================================== v0.3 additions
+def _read_json(self, path: str, default):
+    """A small shared JSON file under panel/ (missing or broken -> default)."""
+    try:
+        return json.loads(self.run(self._read_bytes(path)).decode("utf-8-sig"))
+    except Exception:  # noqa: BLE001
+        return default
+
+
+def _write_json(self, path: str, data):
+    async def go():
+        s = await self._s()
+        await s.makedirs(posixpath.dirname(path), exist_ok=True)
+        tmp = path + ".panel-tmp"
+        await self._write_bytes(tmp, json.dumps(data, indent=2, ensure_ascii=False).encode())
+        try:
+            await s.remove(path)
+        except asyncssh.SFTPNoSuchFile:
+            pass
+        await s.rename(tmp, path)
+    self.run(go())
+
+
+def _presence(self, page: str) -> list[dict]:
+    """Say we're here (and on which page); return the others seen in the last 90 s."""
+    async def go():
+        s = await self._s()
+        d = f"{P}/presence"
+        await s.makedirs(d, exist_ok=True)
+        me = {"user": self._user, "page": page, "t": _now()}
+        await self._write_bytes(f"{d}/{self._user.lower()}.json", json.dumps(me).encode())
+        out = []
+        for e in await s.readdir(d):
+            if e.filename.endswith(".json") and e.filename != f"{self._user.lower()}.json":
+                try:
+                    info = json.loads(await self._read_bytes(f"{d}/{e.filename}"))
+                    if _now() - info.get("t", 0) < 90:
+                        out.append(info)
+                except (ValueError, asyncssh.SFTPError):
+                    pass
+        return out
+    return self.run(go())
+
+
+Files.read_json = _read_json
+Files.write_json = _write_json
+Files.presence = _presence
