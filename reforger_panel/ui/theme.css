@@ -162,7 +162,14 @@ html.wmax .rz{display:none}
 /* CPU / Memory cards fill up like a usage bar (share of the plan); amber from 70%, red from 90% */
 .kpi.use{--lc:var(--ok);position:relative;isolation:isolate}
 .kpi.use[data-lvl=warn]{--lc:var(--warn)}.kpi.use[data-lvl=bad]{--lc:var(--bad)}
-.kpi.use::before{content:"";position:absolute;inset:0 auto 0 0;width:var(--fill,0%);z-index:-1;background:linear-gradient(90deg,color-mix(in srgb,var(--lc) 6%,transparent),color-mix(in srgb,var(--lc) 20%,transparent));border-right:2px solid color-mix(in srgb,var(--lc) 75%,transparent);transition:width .6s ease,background .3s}
-.kpi.use .kv{color:color-mix(in srgb,var(--lc) 55%,var(--ink))}
+.kpi.use::before{content:"";position:absolute;left:0;right:0;bottom:0;height:4px;z-index:1;background:color-mix(in srgb,var(--ink) 9%,transparent)}
+.kpi.use::after{content:"";position:absolute;left:0;bottom:0;height:4px;width:var(--fill,0%);z-index:2;background:var(--lc);border-radius:0 3px 3px 0;box-shadow:0 0 10px color-mix(in srgb,var(--lc) 55%,transparent);transition:width .6s ease,background .3s}
 .kpi.use .spark{color:var(--lc)}
 .kx{opacity:.85}
+/* Overview: online players */
+.ovb{grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))!important}
+.ovpl{margin-top:8px;display:flex;flex-direction:column;max-height:228px;overflow:hidden auto;padding-left:8px;margin-left:-8px;margin-right:-6px;padding-right:6px}
+.ovp{display:flex;align-items:center;gap:10px;padding:6px 8px;margin:0 -8px;border:0;background:none;border-radius:8px;color:var(--ink);text-align:left;font:inherit;cursor:pointer}
+.ovp:hover{background:color-mix(in srgb,var(--ink) 6%,transparent)}
+.ovp b{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.ovb h2 .chip{margin-left:6px;vertical-align:2px;font-weight:500}
