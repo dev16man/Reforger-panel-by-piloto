@@ -5,6 +5,7 @@ import json
 import pathlib
 import re
 import secrets
+import os
 import threading
 import time
 import traceback
@@ -846,6 +847,15 @@ def main():
                           frameless=True, easy_drag=False, shadow=True, background_color="#0e1320")
     from . import winframe
     api._win.events.shown += lambda: winframe.setup(api._win)
+
+    def quit_all():
+        # Closing Panelito ends everything: the hidden qPanel window and any background work too
+        try:
+            qp_win.destroy()
+        except Exception:
+            pass
+        threading.Timer(3.0, lambda: os._exit(0)).start()
+    api._win.events.closed += quit_all
     webview.start(private_mode=False, storage_path=str(settings.BROWSER_PROFILE), http_server=True)
 
 
