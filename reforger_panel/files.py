@@ -107,8 +107,18 @@ class Files:
         month = datetime.date.today().strftime("%Y-%m")
         s = await self._s()
         await s.makedirs(f"{P}/log/{month}", exist_ok=True)
-        await self._write_bytes(f"{P}/log/{month}/{self._user.lower()}.jsonl",
-                                (json.dumps(entry, ensure_ascii=False) + "\n").encode(), "ab")
+        await self._append(f"{P}/log/{month}/{self._user.lower()}.jsonl",
+                           (json.dumps(entry, ensure_ascii=False) + "\n").encode())
+
+    async def _append(self, path, data: bytes):
+        """Add to the end of a file. Qonzer's SFTP server empties a file whenever it is opened for
+        writing, in append and read/write mode too (tested: tools/sftp_semantics_test.py), so read
+        it, add the new part and write the whole file back."""
+        try:
+            old = await self._read_bytes(path)
+        except asyncssh.SFTPNoSuchFile:
+            old = b""
+        await self._write_bytes(path, old + data)
 
     def log(self, action: str, **details):
         self.run(self._log(action, **details))
