@@ -624,21 +624,22 @@ class Api:
 
     @action
     def audit_compare(self, path, backup, backup_last=""):
-        """The file before and after one logged action: its first backup, then the backup taken at the
-        next save after the action's last save (or the file now)."""
+        """One logged action as a line diff: the backup taken before it against the copy kept right after it
+        (older saves have no such copy: then the next backup, or the file now, with a warning)."""
         self._need_sftp()
         name = posixpath.basename(str(backup))
         last = posixpath.basename(str(backup_last)) or name
         names = sorted(self._files.backups(path))
         if name not in names:
             return _err("That backup isn't there any more, so this change can't be shown.")
-        later = [n for n in names if n > last]
         before = self._files.backup_text(path, name)
-        if later:
-            after, after_is = self._files.backup_text(path, later[0]), later[0]
-        else:
-            after, after_is = self._files.read_raw(path).decode("utf-8", "replace"), ""
-        return _ok(before=before, after=after, after_is=after_is)
+        after, exact = self._files.after_text(path, last), True
+        if after is None:
+            exact = False
+            later = [n for n in names if n > last]
+            after = (self._files.backup_text(path, later[0]) if later
+                     else self._files.read_raw(path).decode("utf-8", "replace"))
+        return _ok(**_line_diff(before, after, path), exact=exact)
 
     @action
     def read_backup(self, path, name):
@@ -884,6 +885,24 @@ def _set(cfg: dict, path: str, value):
         cur.pop(parts[-1], None)
     else:
         cur[parts[-1]] = value
+
+
+def _line_diff(before: str, after: str, path: str) -> dict:
+    """Both versions as lines plus difflib opcodes. JSON is laid out the same way on both sides first,
+    so only real changes show (not spacing or line breaks)."""
+    import difflib
+    normalized = False
+    if path.lower().endswith(".json"):
+        try:
+            a2 = json.dumps(json.loads(before), indent=4, ensure_ascii=False)
+            b2 = json.dumps(json.loads(after), indent=4, ensure_ascii=False)
+            normalized = (a2, b2) != (before.rstrip("\n"), after.rstrip("\n"))
+            before, after = a2, b2
+        except ValueError:
+            pass
+    a, b = before.splitlines(), after.splitlines()
+    ops = difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes()
+    return {"a": a, "b": b, "ops": ops, "normalized": normalized}
 
 
 def _mod_changes(old_on: list, old_off: list, clean: list) -> list[dict]:

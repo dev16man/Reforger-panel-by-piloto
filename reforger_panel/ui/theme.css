@@ -230,3 +230,24 @@ html[data-density=compact] #updban{padding:12px clamp(12px,2vw,22px) 0}
 .achgm summary{cursor:pointer;color:var(--mut);font-size:13px;margin-top:6px}
 .ae .acmp{margin-top:8px}
 .achg .cf.ph{text-decoration:none;font-style:italic}
+
+/* Audit compare: GitHub-style diff */
+.cmpw{overflow:auto;max-height:min(72vh,900px);border-top:1px solid var(--ln);border-bottom:1px solid var(--ln);background:var(--s1,transparent)}
+.cmpt{width:100%;border-collapse:collapse;table-layout:fixed;font:12.5px/1.55 'JetBrains Mono',Consolas,monospace}
+.cmpt col.cnw{width:52px}
+.cmpt td{padding:0 10px;vertical-align:top}
+.cmpt .cln{text-align:right;color:var(--dim);user-select:none;padding:0 8px;font-size:12px}
+.cmpt .cc{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--fg,inherit)}
+.cmpt.split td.cc+td.cln{border-left:1px solid var(--ln)}
+.cmpt .cs{display:inline-block;width:1.4ch;color:var(--dim);user-select:none}
+.cmpt .cdel{background:color-mix(in srgb,#f85149 14%,transparent)}
+.cmpt .cadd{background:color-mix(in srgb,#3fb950 14%,transparent)}
+.cmpt .cln.cdl{background:color-mix(in srgb,#f85149 22%,transparent);color:color-mix(in srgb,#f85149 70%,var(--fg,#fff))}
+.cmpt .cln.cal{background:color-mix(in srgb,#3fb950 22%,transparent);color:color-mix(in srgb,#3fb950 70%,var(--fg,#fff))}
+.cmpt .cdel .cs{color:#f85149}.cmpt .cadd .cs{color:#3fb950}
+.cmpt .cdel mark{background:color-mix(in srgb,#f85149 40%,transparent);color:inherit;border-radius:3px}
+.cmpt .cadd mark{background:color-mix(in srgb,#3fb950 40%,transparent);color:inherit;border-radius:3px}
+.cmpt .ce{background:repeating-linear-gradient(135deg,transparent 0 6px,color-mix(in srgb,var(--ln) 55%,transparent) 6px 7px)}
+.cmpt .cgap td{background:color-mix(in srgb,var(--acc,#7aa2ff) 8%,var(--s2));padding:3px 8px;border-top:1px solid var(--ln);border-bottom:1px solid var(--ln)}
+.cmpt .cgap .btn{font-family:inherit;font-size:12px}
+.cmpst{margin-right:8px}.cadd-t{color:#3fb950}.cdel-t{color:#f85149}

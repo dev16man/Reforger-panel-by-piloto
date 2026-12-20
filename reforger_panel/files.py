@@ -278,6 +278,10 @@ class Files:
             await self._write_bytes(tmp, new)
             await s.remove(path)          # Rebex has no atomic replace
             await s.rename(tmp, path)
+            try:                          # exact copy of the result, so the audit log can show this one change
+                await self._write_bytes(backup + ".after", new)
+            except asyncssh.SFTPError:
+                pass
             new_fp, _ = await self._stat_fp(path)
             old_text = cur.decode("utf-8", "replace")
             try:
@@ -299,10 +303,17 @@ class Files:
             s = await self._s()
             try:
                 return sorted((e.filename for e in await s.readdir(f"{P}/backups/{_file_id(path)}")
-                               if e.filename not in (".", "..")), reverse=True)
+                               if e.filename not in (".", "..") and not e.filename.endswith(".after")), reverse=True)
             except asyncssh.SFTPNoSuchFile:
                 return []
         return self.run(go())
+
+    def after_text(self, path, name):
+        """The copy of the file kept right after the save whose backup is `name` (None for older saves)."""
+        try:
+            return self.backup_text(path, name + ".after")
+        except asyncssh.SFTPNoSuchFile:
+            return None
 
     def backup_text(self, path, name) -> str:
         return self.run(self._read_bytes(f"{P}/backups/{_file_id(path)}/{name}")).decode("utf-8", "replace")
