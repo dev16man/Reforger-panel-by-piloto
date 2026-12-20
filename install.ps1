@@ -49,7 +49,9 @@ try {
     if ($uv) { Done "Already installed" }
     else {
         Write-Host '  Installing uv from astral.sh...'
-        powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://astral.sh/uv/install.ps1 | iex" | Out-Null
+        $ErrorActionPreference = 'Continue'
+        powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://astral.sh/uv/install.ps1 | iex" 2>&1 | Out-Null
+        $ErrorActionPreference = 'Stop'
         $uv = Join-Path $bin 'uv.exe'
         if (-not (Test-Path $uv)) { throw 'uv did not install. Check your internet connection and try again.' }
         Done 'Installed'
@@ -64,13 +66,16 @@ try {
         Start-Sleep 2
     }
     Step 'Installing Panelito (the first time takes a minute)'
-    & $uv tool install --force --refresh-package reforger-panel --python '>=3.12' $Source 2>&1 |
-        ForEach-Object { "$_" } | Where-Object { $_ -match 'Installed|error|failed' } | ForEach-Object { Write-Host "  $_" }
-    if ($LASTEXITCODE -ne 0) { throw 'Installing the panel failed (see the lines above).' }
-    $toolBin = (& $uv tool dir --bin).Trim()
+    # uv prints progress on stderr; Windows PowerShell 5.1 would treat that as an error
+    $ErrorActionPreference = 'Continue'
+    $out = & $uv tool install --force --refresh-package reforger-panel --python '>=3.12' $Source 2>&1 | ForEach-Object { "$_" }
+    $code = $LASTEXITCODE
+    $toolBin = ((& $uv tool dir --bin 2>$null) | Out-String).Trim()
+    & $uv tool update-shell 2>&1 | Out-Null   # lets 'reforger-panel' work in new terminals
+    $ErrorActionPreference = 'Stop'
+    if ($code -ne 0) { $out | Select-Object -Last 15 | ForEach-Object { Write-Host "  $_" }; throw 'Installing the panel failed (see the lines above).' }
     $exe = Join-Path $toolBin 'reforger-panel.exe'
     if (-not (Test-Path $exe)) { throw "Installed, but $exe is missing." }
-    & $uv tool update-shell 2>&1 | Out-Null   # lets 'reforger-panel' work in new terminals
     Done 'Installed'
 
     # 4. shortcuts + start -----------------------------------------------------
