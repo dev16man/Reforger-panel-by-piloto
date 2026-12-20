@@ -311,3 +311,22 @@ html[data-density=compact] #updban{padding:12px clamp(12px,2vw,22px) 0}
 .btn.mfclr svg{color:var(--rose)}
 @keyframes clrglow{50%{box-shadow:0 0 0 1px color-mix(in srgb,var(--rose) 40%,transparent),0 0 22px color-mix(in srgb,var(--rose) 55%,transparent)}}
 @media (prefers-reduced-motion:reduce){.btn.mfclr{animation:none}}
+
+/* needs / needed-by names: plain readable links, open the mod's Workshop details */
+.mdeps a,.mdeps a.mdl{text-decoration:none!important;border:0!important;color:var(--mut);font-weight:500;border-radius:4px;padding:0 2px;margin:0 -2px}
+.mdeps a:hover,.mdeps a:focus-visible{color:var(--ink);background:color-mix(in srgb,var(--rose) 16%,transparent)}
+
+/* Workshop full view: compact header (title + info left, actions right) */
+.mxhero{min-height:0}
+.mxhero::after{background:linear-gradient(90deg,color-mix(in srgb,var(--bg) 94%,transparent) 0%,color-mix(in srgb,var(--bg) 82%,transparent) 55%,color-mix(in srgb,var(--bg) 55%,transparent) 100%)}
+.mxhin{max-width:none;width:100%;padding:16px 68px 16px 24px;display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:20px;row-gap:6px;align-items:center}
+.mxhin>.row:first-child{grid-column:1;grid-row:3;margin:0}
+.mxhin>.row:first-child .chip{min-height:20px;font-size:12px}
+.mxt{grid-column:1;grid-row:1;margin:0;font-size:clamp(20px,2.2vw,26px);line-height:1.15;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mxs{grid-column:1;grid-row:2;font-size:13.5px}
+.mxhin>.row:last-child{grid-column:2;grid-row:1/4;margin:0!important;flex-wrap:nowrap;align-self:center}
+.mxx{top:50%;transform:translateY(-50%);right:14px}
+@media (max-width:900px){.mxhin{grid-template-columns:minmax(0,1fr)}.mxhin>.row:last-child{grid-column:1;grid-row:4;flex-wrap:wrap}.mxx{top:12px;transform:none}}
+/* full-view popup: centred with even margins (other popups keep their top offset) */
+.ov:has(>.mdl.mxl){padding:2vh 16px;align-items:center}
+.mdl.mxl{height:96vh;max-height:96vh}
