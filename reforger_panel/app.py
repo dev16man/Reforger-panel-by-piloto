@@ -386,6 +386,8 @@ class Api:
         reg = self._files.registry()
         names = {r.get("identity"): r.get("name") for r in reg.values() if r.get("identity")}
         vals = {p: _get(cfg, p) for p in CFG_FIELDS}
+        # navmesh: the docs use a list (empty = no streaming for any navmesh); the form shows a switch
+        vals["operating.disableNavmeshStreaming"] = isinstance(vals["operating.disableNavmeshStreaming"], list)
         admins = [{"id": i, "name": names.get(i) or self._tracker.name_of(i)} for i in vals["game.admins"] or []]
         return _ok(values=vals, admins=admins,
                    ports={"game": cfg.get("bindPort") or cfg.get("publicPort"), "a2s": (cfg.get("a2s") or {}).get("port"),
@@ -400,9 +402,19 @@ class Api:
             kind = CFG_FIELDS.get(k)
             if not kind:
                 return _err(f"Can't change {k} here.")
+            if kind == "navmesh":
+                clean[k] = bool(v)
+                continue
+            if kind is int and v in ("", None):
+                clean[k] = None            # empty box: take the setting out, the game default applies
+                continue
             v = kind(v) if kind is not list else list(v)
-            if k == "game.maxPlayers" and not 1 <= v <= 128:
-                return _err("Max players must be 1 to 128.")
+            if k in CFG_RANGES:
+                lo, hi = CFG_RANGES[k]
+                if not lo <= v <= hi:
+                    return _err(f"{k.split('.')[-1]} must be {lo} to {hi}.")
+            if k == "game.gameProperties.serverMinGrassDistance" and 0 < v < 50:
+                v = 50                     # the game accepts 0 (off) or 50..150
             if k == "game.admins":
                 if any(not UUID.fullmatch(str(i)) for i in v):
                     return _err("Every admin must be an Identity ID.")
@@ -412,7 +424,11 @@ class Api:
 
         def change(cfg):
             for k, v in clean.items():
-                _set(cfg, k, v)
+                if k == "operating.disableNavmeshStreaming":
+                    cur = _get(cfg, k)
+                    _set(cfg, k, (cur if isinstance(cur, list) else []) if v else None)
+                else:
+                    _set(cfg, k, v)
         self._files.edit_server_config(change, note or "config: " + ", ".join(clean))
         self._record("config", fields=", ".join(clean), note=note)
         return _ok(message="Saved. Applies at the next restart.")
@@ -769,6 +785,21 @@ CFG_FIELDS = {
     "game.gameProperties.disableThirdPerson": bool, "game.gameProperties.fastValidation": bool,
     "game.gameProperties.battlEye": bool, "operating.lobbyPlayerSynchronise": bool,
     "operating.playerSaveTime": int, "operating.aiLimit": int, "game.admins": list,
+    # added from the Arma Reforger server config docs
+    "game.gameProperties.serverMinGrassDistance": int,
+    "game.gameProperties.VONDisableUI": bool, "game.gameProperties.VONDisableDirectSpeechUI": bool,
+    "game.gameProperties.VONCanTransmitCrossFaction": bool,
+    "game.gameProperties.persistence.autoSaveInterval": int,
+    "operating.joinQueue.maxSize": int, "operating.slotReservationTimeout": int,
+    "operating.disableServerShutdown": bool, "operating.disableNavmeshStreaming": "navmesh",
+}
+# allowed ranges from the docs (min, max)
+CFG_RANGES = {
+    "game.maxPlayers": (1, 128), "game.gameProperties.serverMaxViewDistance": (500, 10000),
+    "game.gameProperties.networkViewDistance": (500, 5000),
+    "game.gameProperties.serverMinGrassDistance": (0, 150),
+    "game.gameProperties.persistence.autoSaveInterval": (0, 60),
+    "operating.joinQueue.maxSize": (0, 50), "operating.slotReservationTimeout": (5, 300),
 }
 
 
@@ -782,11 +813,17 @@ def _get(cfg: dict, path: str):
 
 
 def _set(cfg: dict, path: str, value):
+    """Set a nested value; None removes the setting so the game default applies."""
     parts = path.split(".")
     cur = cfg
     for part in parts[:-1]:
+        if value is None and not isinstance(cur.get(part), dict):
+            return
         cur = cur.setdefault(part, {})
-    cur[parts[-1]] = value
+    if value is None:
+        cur.pop(parts[-1], None)
+    else:
+        cur[parts[-1]] = value
 
 
 def _describe(e: dict) -> str:

@@ -515,7 +515,7 @@ function reviewMods(){const d=modDiff(),iss=issues().filter(i=>i.k==='bad');
  <footer><button class="btn gh" data-a="closeModal">Back</button><button class="btn pri" data-a="applyMods" ${iss.length?'disabled title="Fix the problems first"':''}>Apply changes</button></footer>`,'wide');paint()}
 
 /* ================= CONFIG ================= */
-const CF2={name:'game.name',password:'game.password',maxPlayers:'game.maxPlayers',visible:'game.visible',crossPlatform:'game.crossPlatform',scenario:'game.scenarioId',viewDist:'game.gameProperties.serverMaxViewDistance',netDist:'game.gameProperties.networkViewDistance',noThird:'game.gameProperties.disableThirdPerson',fastVal:'game.gameProperties.fastValidation',battleye:'game.gameProperties.battlEye',lobbySync:'operating.lobbyPlayerSynchronise',saveTime:'operating.playerSaveTime',aiLimit:'operating.aiLimit',platforms:'game.supportedPlatforms',admins:'game.admins'};
+const CF2={name:'game.name',password:'game.password',maxPlayers:'game.maxPlayers',visible:'game.visible',crossPlatform:'game.crossPlatform',scenario:'game.scenarioId',viewDist:'game.gameProperties.serverMaxViewDistance',netDist:'game.gameProperties.networkViewDistance',noThird:'game.gameProperties.disableThirdPerson',fastVal:'game.gameProperties.fastValidation',battleye:'game.gameProperties.battlEye',lobbySync:'operating.lobbyPlayerSynchronise',saveTime:'operating.playerSaveTime',aiLimit:'operating.aiLimit',platforms:'game.supportedPlatforms',admins:'game.admins',grass:'game.gameProperties.serverMinGrassDistance',vonUi:'game.gameProperties.VONDisableUI',vonDirect:'game.gameProperties.VONDisableDirectSpeechUI',vonCross:'game.gameProperties.VONCanTransmitCrossFaction',autoSave:'game.gameProperties.persistence.autoSaveInterval',queue:'operating.joinQueue.maxSize',slotRes:'operating.slotReservationTimeout',keepUp:'operating.disableServerShutdown',navmesh:'operating.disableNavmeshStreaming'};
 async function loadCfg(){const r=await call('config_form');if(!r.ok){if(S.view==='config')$('#main').innerHTML=`<div class="card empty">${esc(r.error)}</div>`;return}S.cfg=r;S.cfgVals=JSON.parse(JSON.stringify(r.values));if(S.view==='config')render()}
 const cv=k=>S.cfgVals[CF2[k]];const cs=k=>S.cfg.values[CF2[k]];
 const cfgKeys=()=>S.cfg?Object.keys(CF2).filter(k=>JSON.stringify(cv(k)??null)!==JSON.stringify(cs(k)??null)):[];
@@ -541,6 +541,7 @@ function cfgForm(){const plats=cv('platforms')||[];return `<div class="cfgg">
   <div class="fld ${cg('scenario')}" data-k="scenario"><label for="cf-scenario">Scenario<span class="cd"></span></label><select class="in" id="cf-scenario" data-ch="cfs" data-k="scenario">${scenOptions().map(s=>`<option value="${esc(s[0])}" ${cv('scenario')===s[0]?'selected':''}>${esc(s[1])} — ${esc(s[2])}</option>`).join('')}</select><div class="help">${S.mods?'Scenarios from turned-on mods. Base-game scenarios need their ID pasted in the JSON view.':'Loading the mods\' scenarios…'}</div></div>
   ${fR('viewDist','View distance',500,10000,250,'How far players can see. Higher costs server performance.')}
   ${fR('netDist','Network view distance',500,5000,250,'How far other players and vehicles are sent to each player.')}
+  ${fR('grass','Minimum grass distance',0,150,10,'Grass every player must draw at least this far, so nobody can turn grass off to spot people. 0 lets players choose; otherwise 50 to 150 m.')}
  </section>
  <section class="card sec"><h2>${ic('key',18)}Access</h2>
   <div class="fld ${cg('admins')}" data-k="admins"><label>In-game admins (no password needed)<span class="cd"></span></label><ul class="plain adm">${(cv('admins')||[]).map(id=>{const n=(S.cfg.admins.find(a=>a.id===id)||{}).name||(S.players.find(p=>p.identity===id)||{}).name||'';return `<li>${av(n||'?',28)}<div class="grow"><b style="font-weight:500">${esc(n||'Unknown name')}</b><div class="dim mono" style="font-size:12.5px">${esc(id)}</div></div><button class="btn sm ico gh" data-a="admRm" data-v="${esc(id)}" aria-label="Remove from admins">${ic('x',15)}</button></li>`}).join('')||'<li class="dim">Nobody yet.</li>'}</ul><button class="btn sm" style="align-self:flex-start" data-a="admAdd">${ic('plus',15)}Add from players online</button><div class="help">These Identity IDs get admin with #login. Team members are added and removed here automatically.</div></div>
@@ -552,11 +553,22 @@ function cfgForm(){const plats=cv('platforms')||[];return `<div class="cfgg">
   ${fS('fastVal','Fast validation','Quicker joins; recommended.')}
   ${fS('lobbySync','Sync lobby players','Keeps the player list in sync before spawning.')}
   <div class="two">${fT('aiLimit','AI limit','-1 means no limit.',{type:'number',min:-1,max:500})}${fT('saveTime','Save players every (s)','How often progress is saved.',{type:'number',min:30,max:3600})}</div>
+  ${fT('autoSave','World autosave every (minutes)','0 turns autosave off. Empty uses the game default (10). Only for scenarios that save.',{type:'number',min:0,max:60,ph:'10'})}
+  ${fS('navmesh','Keep AI navigation in memory','Smoother, quicker AI movement at the cost of more memory (up to a few hundred MB). Off streams it in as needed.')}
+ </section>
+ <section class="card sec"><h2>${ic('users',18)}Voice chat</h2>
+  ${fS('vonUi','Hide voice chat indicators','Players don\'t see who is talking on screen.')}
+  ${fS('vonDirect','Hide direct speech indicators','Hides the on-screen icon for nearby (direct) speech only.')}
+  ${fS('vonCross','Talk on other factions\' radios','Off means players can only listen on enemy radio channels.')}
+ </section>
+ <section class="card sec"><h2>${ic('clock',18)}Joining & uptime</h2>
+  <div class="two">${fT('queue','Join queue size','People who can wait in line when the server is full. 0 turns the queue off.',{type:'number',min:0,max:50,ph:'0'})}${fT('slotRes','Hold slot after a disconnect (s)','How long a dropped player\'s slot is kept for them. 5 to 300; game default 60.',{type:'number',min:5,max:300,ph:'60'})}</div>
+  ${fS('keepUp','Keep running if Bohemia\'s backend drops','The server stays up instead of shutting down when it loses its connection to the backend.')}
  </section>
  <section class="card sec"><h2>${ic('net',18)}Network</h2><div class="ro"><div><span>Game port</span><b>${esc(S.cfg.ports.game||'—')}</b></div><div><span>Query (A2S)</span><b>${esc(S.cfg.ports.a2s||'—')}</b></div><div><span>RCON</span><b>${esc(S.cfg.ports.rcon||'—')}</b></div></div><div class="help">Set by your host.</div></section></div>`}
 function cbar(){const k=cfgKeys();if(!k.length)return '';return `<div class="pbar"><span class="pdot"></span><div class="grow"><b>${k.length} unsaved change${k.length>1?'s':''}</b><div class="mut sm">Applies at the next restart.</div></div><button class="btn gh" data-a="cfgDiscard">${ic('undo',16)}Discard</button><button class="btn pri" data-a="cfgReview">Review and save</button></div>`}
 function cfgMark(){$$('[data-k]').forEach(el=>{if(/fld|fsw|row/.test(el.className))el.classList.toggle('cg',cfgKeys().includes(el.dataset.k))});$('#cbarw').innerHTML=cbar()}
-const cfgVal=k=>({maxPlayers:1,viewDist:1,netDist:1,saveTime:1,aiLimit:1})[k];
+const cfgVal=k=>({maxPlayers:1,viewDist:1,netDist:1,saveTime:1,aiLimit:1,grass:1,autoSave:1,queue:1,slotRes:1})[k];
 function lineDiff(a,b){a=a.split('\n');b=b.split('\n');if(a.length*b.length>4e6)return[['c','(too large to compare)']];const n=a.length,m=b.length,L=Array.from({length:n+1},()=>new Uint16Array(m+1));for(let i=n-1;i>=0;i--)for(let j=m-1;j>=0;j--)L[i][j]=a[i]===b[j]?L[i+1][j+1]+1:Math.max(L[i+1][j],L[i][j+1]);
  const out=[];let i=0,j=0;while(i<n&&j<m){if(a[i]===b[j]){out.push(['c',a[i]]);i++;j++}else if(L[i+1][j]>=L[i][j+1])out.push(['d',a[i++]]);else out.push(['a',b[j++]])}while(i<n)out.push(['d',a[i++]]);while(j<m)out.push(['a',b[j++]]);
  const keep=out.map((x,k)=>x[0]!=='c'||out.slice(Math.max(0,k-2),k+3).some(y=>y[0]!=='c'));const res=[];let gap=false;out.forEach((x,k)=>{if(keep[k]){res.push(x);gap=false}else if(!gap){res.push(['c','…']);gap=true}});return res}
@@ -932,7 +944,7 @@ document.addEventListener('input',e=>{const t=e.target,k=t.dataset.in;if(!k)retu
  else if(k==='bcust'){custBan()}
  else if(k==='breason'){S.bf.r=t.value;updBan()}
  else if(k==='cf'){const key=t.dataset.k;S.cfgVals[CF2[key]]=cfgVal(key)?(t.value===''?'':+t.value):t.value;cfgMark()}
- else if(k==='cfr'){const key=t.dataset.k;S.cfgVals[CF2[key]]=+t.value;$('#rv-'+key).textContent=t.value+' m';cfgMark()}
+ else if(k==='cfr'){const key=t.dataset.k;if(key==='grass'&&+t.value>0&&+t.value<50)t.value=+t.value<25?0:50;S.cfgVals[CF2[key]]=+t.value;$('#rv-'+key).textContent=(key==='grass'&&+t.value===0)?'Off':t.value+' m';cfgMark()}
  else if(k==='trq'){$('#trl').innerHTML=trashRows(t.value)}
  else if(k==='fxq'){FX.q=t.value;$('#fxlist').innerHTML=listH()}
  else if(k==='fxnote'){const c=curTab();if(c)c.note=t.value}
