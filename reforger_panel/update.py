@@ -18,17 +18,27 @@ def _ver(v: str) -> tuple:
 
 
 def latest_version() -> str:
-    """Version on the release branch, or '' if no repo is set / GitHub can't be reached."""
+    """Version on the release branch, or '' if no repo is set / GitHub can't be reached.
+
+    GitHub's API first: raw.githubusercontent.com keeps serving the old file for a while after a push."""
     if not settings.GITHUB_REPO:
         return ""
-    url = f"https://raw.githubusercontent.com/{settings.GITHUB_REPO}/release/pyproject.toml"
-    try:
-        with urllib.request.urlopen(url, timeout=5) as r:
-            text = r.read().decode("utf-8", "replace")
-    except OSError:
-        return ""
-    m = re.search(r'^version\s*=\s*"([^"]+)"', text, re.M)
-    return m.group(1) if m else ""
+    tries = [
+        urllib.request.Request(f"https://api.github.com/repos/{settings.GITHUB_REPO}/contents/pyproject.toml?ref=release",
+                               headers={"Accept": "application/vnd.github.raw", "User-Agent": "reforger-panel"}),
+        urllib.request.Request(f"https://raw.githubusercontent.com/{settings.GITHUB_REPO}/release/pyproject.toml",
+                               headers={"User-Agent": "reforger-panel"}),
+    ]
+    for req in tries:
+        try:
+            with urllib.request.urlopen(req, timeout=5) as r:
+                text = r.read().decode("utf-8", "replace")
+        except OSError:
+            continue
+        m = re.search(r'^version\s*=\s*"([^"]+)"', text, re.M)
+        if m:
+            return m.group(1)
+    return ""
 
 
 SOURCE = f"https://github.com/{settings.GITHUB_REPO}/archive/refs/heads/release.zip"
