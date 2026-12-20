@@ -6,29 +6,22 @@ Desktop panel for our Arma Reforger server: status, restart, players (kick/ban),
 and for modders the files, live console and RCON. It uses **your own qPanel login**; nothing is
 stored on any other server.
 
-## Install (once)
+## Install (one click)
 
-1. Open **PowerShell** and install `uv` (a small tool that installs Python apps):
+1. Download **[Install-Panelito.cmd](https://github.com/dev16man/Reforger-panel-by-piloto/releases/latest/download/Install-Panelito.cmd)** and double-click it.
+   If Windows says *"Windows protected your PC"*, click **More info**, then **Run anyway**.
+2. Wait about a minute. The installer sets everything up (no admin rights needed),
+   adds a **Panelito** shortcut to your Desktop and Start menu, and starts the panel.
 
-   ```powershell
-   powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
-   ```
+Or paste this into **PowerShell** instead:
 
-   Close PowerShell and open it again.
+```powershell
+irm https://raw.githubusercontent.com/dev16man/Reforger-panel-by-piloto/release/install.ps1 | iex
+```
 
-2. Install the panel:
-
-   ```powershell
-   uv tool install git+https://github.com/dev16man/Reforger-panel-by-piloto@release
-   ```
-
-3. Start it:
-
-   ```powershell
-   reforger-panel
-   ```
-
-   In the panel, click **Create desktop shortcut** so next time you can start it from the desktop.
+What it installs, for your Windows user only: Microsoft Edge WebView2 if it's missing (it draws the
+window; most PCs already have it), [uv](https://docs.astral.sh/uv/) (installs the panel and its own
+Python), and the panel itself. Running the installer again updates the panel.
 
 ## First start
 
@@ -41,7 +34,7 @@ stored on any other server.
 ## Updates
 
 When a new version is out, an **Update** button appears at the top. Click it; the panel restarts.
-(By hand: `uv tool upgrade reforger-panel`.)
+(By hand: run the installer again.)
 
 ## Privacy and safety
 
