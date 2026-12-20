@@ -63,28 +63,48 @@ def check() -> dict:
             "can_update": _uv() is not None}
 
 
+def _ps_quote(v) -> str:
+    return "'" + str(v).replace("'", "''") + "'"
+
+
 def upgrade_and_restart() -> str:
     """Hand the update to a helper: Windows locks a running app's files, so the helper waits
-    for this panel to close, installs the new version from the release branch, then starts it."""
+    for this panel to close, installs the new version from the release branch, then starts it.
+
+    The helper is started through WMI: the panel's launcher ends everything it started when the
+    panel closes, and a process WMI creates is not part of that, so it survives."""
     uv = _uv()
     if not uv:
         raise RuntimeError("uv not found. Run Install-Panelito.cmd again to update.")
     log = settings.LOCAL_DIR / "update.log"
-    ps = ("$ids = $env:RP_PIDS -split ','; foreach ($i in $ids) { Wait-Process -Id $i -Timeout 60 -ErrorAction SilentlyContinue };"
-          "Start-Sleep 1;"
-          "& $env:RP_UV tool install --force --refresh-package reforger-panel --python '>=3.12' $env:RP_SRC *> $env:RP_LOG;"
-          "$exe = Join-Path ((& $env:RP_UV tool dir --bin) | Out-String).Trim() 'reforger-panel.exe';"
-          "Start-Process $exe")
-    env = dict(os.environ, RP_PIDS=f"{os.getpid()},{os.getppid()}", RP_UV=uv, RP_SRC=SOURCE, RP_LOG=str(log))
-    flags = 0
-    if os.name == "nt":
-        flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
-    try:
-        subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps], env=env,
-                         creationflags=flags | getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0), close_fds=True)
-    except OSError:
-        subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps], env=env,
-                         creationflags=flags, close_fds=True)
+    script = settings.LOCAL_DIR / "update.ps1"
+    pids = ",".join(str(p) for p in {os.getpid(), os.getppid()})
+    script.write_text(f"""# written by Panelito when you click Update
+$ErrorActionPreference = 'Continue'
+$uv = {_ps_quote(uv)}
+Start-Transcript -Path {_ps_quote(log)} -Force | Out-Null
+'Waiting for Panelito to close...'
+foreach ($i in @({pids})) {{ Wait-Process -Id $i -Timeout 60 -ErrorAction SilentlyContinue }}
+Start-Sleep 2
+'Installing the new version...'
+& $uv tool install --force --refresh-package reforger-panel --python '>=3.12' {_ps_quote(SOURCE)} 2>&1 | ForEach-Object {{ "$_" }}
+"uv exit code: $LASTEXITCODE"
+$bin = ((& $uv tool dir --bin 2>$null) | Out-String).Trim()
+$exe = Join-Path $bin 'reforger-panel.exe'
+"Starting $exe"
+Start-Process $exe
+Stop-Transcript | Out-Null
+""", encoding="utf-8-sig")
+    cmd = f'powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{script}"'
+    launch = ("$si = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ShowWindow=[uint16]0};"
+              "$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create "
+              "-Arguments @{CommandLine=$env:RP_CMD; ProcessStartupInformation=$si};"
+              "if ($r.ReturnValue -ne 0) { exit 1 }")
+    res = subprocess.run(["powershell", "-NoProfile", "-Command", launch], env=dict(os.environ, RP_CMD=cmd),
+                         capture_output=True, text=True, timeout=60, creationflags=_NOWIN)
+    if res.returncode != 0:
+        raise RuntimeError("Couldn't start the updater. Run Install-Panelito.cmd again to update. "
+                           + (res.stderr or res.stdout).strip()[-200:])
     return f"Updating in the background; log: {log}"
 
 
