@@ -330,8 +330,8 @@ class Api:
                    presets=self._files.read_json(PRESETS, []))
 
     @action
-    def workshop_search(self, q="", page=1):
-        return _ok(**workshop.search(str(q)[:80], int(page)))
+    def workshop_search(self, q="", page=1, sort="popularity"):
+        return _ok(**workshop.search(str(q)[:80], int(page), str(sort)))
 
     @action
     def workshop_mod(self, mod_id):

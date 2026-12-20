@@ -57,8 +57,15 @@ def _short(a: dict) -> dict:
             "tags": [t.get("name", "") for t in a.get("tags") or []], "thumb": _thumb(a)}
 
 
-def search(q: str, page: int = 1) -> dict:
-    url = f"{BASE}?" + urllib.parse.urlencode({"search": q, "page": page} if q else {"page": page})
+SORTS = ("popularity", "newest", "subscribers", "version_size")
+
+
+def search(q: str, page: int = 1, sort: str = "popularity") -> dict:
+    p = {"search": q} if q else {}
+    if sort in SORTS and sort != "popularity":
+        p["sort"] = sort
+    p["page"] = page
+    url = f"{BASE}?" + urllib.parse.urlencode(p)
     d = _page(url)["assets"]
     return {"count": d.get("count", 0), "rows": [_short(a) for a in d.get("rows") or []]}
 
