@@ -149,7 +149,7 @@ function load(v){
 
 /* ================= live painting ================= */
 const LIVE={
- players:()=>online()?String(S.a2s.players):'—',maxp:()=>String(S.a2s.max_players||'—'),peak:()=>String(S.peak),srvname:()=>S.a2s.name||(S.cfgVals&&S.cfgVals['game.name'])||'Arma Reforger server',
+ players:()=>online()?String(S.a2s.players):'—',pcount:()=>online()?`${S.a2s.players}/${S.a2s.max_players||'—'}`:'—',maxp:()=>String(S.a2s.max_players||'—'),peak:()=>String(S.peak),srvname:()=>S.a2s.name||(S.cfgVals&&S.cfgVals['game.name'])||'Arma Reforger server',
  sidesub:()=>S.phase?S.phase.label+'…':online()?`Online · ${S.a2s.players}/${S.a2s.max_players} players`:'Not answering',
  cpu:()=>S.qp&&S.qp.cpu!==''?Math.round(+S.qp.cpu)+'%':'—',ram:()=>S.qp&&S.qp.memory_percent!==''?Math.round(+S.qp.memory_percent)+'%':'—',
  ramgb:()=>S.qp&&S.qp.memory_bytes?size(+S.qp.memory_bytes):'',qpAt:()=>S.qpAt?'live · '+Math.max(0,Math.round((Date.now()-S.qpAt)/1e3))+' s ago':'loading…',
@@ -237,7 +237,7 @@ function vOverview(){const al=S.alerts.filter(a=>!S.dismissed.has(a.id));return 
    <div class="addr"><button class="addrb" data-a="copy" data-v="74.63.225.58:2000" aria-label="Copy server address">${ic('server',16)}<span class="mono">74.63.225.58:2000</span>${ic('copy',14)}</button><span class="mut sm">Query 2001 · RCON 19989 · SFTP 8822</span></div></div>
   <div class="power" id="power"></div></section>
  <div class="kpis">
-  ${kpi('Players','users','players',`of <span data-live="maxp"></span> · peak <span data-live="peak"></span> today`,'',true)}
+  ${kpi('Players','users','pcount',`Peak <span data-live="peak"></span> today`,'',true)}
   ${kpi('Uptime','clock','uptime','Since the last start','',false,'k2')}
   ${kpi('CPU','cpu','cpu','Server process · <span data-live="qpAt"></span>')}
   ${kpi('Memory','mem','ram','<span data-live="ramgb"></span> in use','',false,'k2')}
@@ -245,7 +245,7 @@ function vOverview(){const al=S.alerts.filter(a=>!S.dismissed.has(a.id));return 
  </div>
  <div class="ovg"><section class="card chartc"><div class="row wrap g12 between"><div><h2>Players online</h2><div class="sub sm">Recorded by this panel while it's open</div></div>
    <div class="seg" role="group" aria-label="Time range">${[['live','Live'],['6','6 h'],['24','24 h'],['168','7 days']].map(([r,l])=>`<button class="${S.range===r?'on':''}" data-a="range" data-v="${r}" aria-pressed="${S.range===r}">${l}</button>`).join('')}</div></div>
-   <div class="figs" style="margin-top:16px"><div><span>Now</span><b data-live="players"></b></div><div><span>Peak today</span><b data-live="peak"></b></div><div><span>Uptime</span><b data-live="uptime"></b></div></div>
+   <div class="figs" style="margin-top:16px"><div><span>Now</span><b data-live="pcount"></b></div><div><span>Peak today</span><b data-live="peak"></b></div><div><span>Uptime</span><b data-live="uptime"></b></div></div>
    <div class="cwrap"><svg id="pchart" role="img" aria-label="Players online over time"></svg><div id="ctip" class="ctip" hidden></div></div></section>
   <section class="card attnc" id="attn">${attnHTML(al)}</section></div>
  <div class="ovg ovb">${isMod()?`<section class="card"><div class="row between"><h2>Files open</h2><button class="btn sm gh" data-a="go" data-v="files">Files ${ic('right',14)}</button></div><div style="margin-top:10px" id="lockl">${locksHTML()}</div></section>`:''}<section class="card"><div class="row between"><h2>Team activity</h2><button class="btn sm gh" data-a="go" data-v="audit">Audit log ${ic('right',14)}</button></div><ul class="plain feed" style="margin-top:12px" id="feed">${feedHTML()}</ul></section></div>
