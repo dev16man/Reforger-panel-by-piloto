@@ -186,3 +186,8 @@ html.wmax .rz{display:none}
 .top .me:hover{background:color-mix(in srgb,var(--ink) 6%,transparent)}
 .top .me b{font-size:13px;line-height:1.15}.top .me span{font-size:11.5px;line-height:1.15}
 .wctl{margin-left:6px!important}
+
+/* pending-changes bars: the wrapper sticks (a sticky child cannot leave its own-height wrapper) */
+#pbarw,#cbarw{position:sticky;bottom:16px;z-index:20}
+#pbarw:empty,#cbarw:empty{display:none}
+#pbarw .pbar,#cbarw .pbar{position:static;margin-top:14px}
