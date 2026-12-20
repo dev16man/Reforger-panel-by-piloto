@@ -792,7 +792,11 @@ function closeDrawer(){$('#drawer').innerHTML=''}
 function pop(anchor,html,w=300){const P=$('#pop');P.innerHTML=html;P.hidden=false;P.style.width=Math.min(w,innerWidth-16)+'px';const r=anchor.getBoundingClientRect();let l=Math.min(r.right-P.offsetWidth,innerWidth-P.offsetWidth-8);l=Math.max(8,l);let t=r.bottom+6;if(t+P.offsetHeight>innerHeight-8)t=Math.max(8,r.top-P.offsetHeight-6);P.style.left=l+'px';P.style.top=t+'px';S.popA=anchor}
 function closePop(){$('#pop').hidden=true;S.popA=null}
 function toast(msg,o={}){const el=document.createElement('div');el.className='toast '+(o.k||'');el.innerHTML=`${ic(o.k==='bad'?'alert':o.k==='info'?'info':'check',18)}<span>${esc(msg)}</span>${o.undo?'<button>Undo</button>':''}${o.btn?`<button data-a="${o.btn.a}">${esc(o.btn.label)}</button>`:''}`;if(o.undo)el.querySelector('button').onclick=()=>{o.undo();el.remove()};$('#toasts').appendChild(el);setTimeout(()=>el.remove(),o.k==='bad'?12000:o.btn?15000:o.undo?7000:4500)}
-function updBtn(){const b=$('#updbtn');if(!b)return;const on=!!(S.upd&&S.upd.available);b.hidden=!on;if(on)b.title=`Install Panelito ${S.upd.latest} (you have ${S.upd.current})`}
+function updBtn(){const b=$('#updbtn');if(!b)return;const on=!!(S.upd&&S.upd.available);b.hidden=!on;b.classList.toggle('pulse',on);if(on)b.title=`Install Panelito ${S.upd.latest} (you have ${S.upd.current})`;updBanner()}
+function updBanner(){const el=$('#updban');if(!el)return;const u=S.upd;let later='';try{later=localStorage.getItem('rp.updLater')||''}catch(e){}
+ const show=!!(u&&u.available&&later!==u.latest);el.hidden=!show;if(!show){el.innerHTML='';return}
+ el.innerHTML=`<div class="updban" role="status"><span class="ubic">${ic('download',20)}</span><div class="grow"><b>Panelito ${esc(u.latest)} is ready</b><div class="sm">You have ${esc(u.current)}. Updating takes about a minute; Panelito closes and opens again by itself.</div></div><button class="btn sm gh" data-a="updLater">Later</button><button class="btn pri" data-a="updNow">${ic('download',16)}Update now</button></div>`}
+function updPoll(){api('update_check').then(u=>{if(!u.ok)return;const was=S.upd&&S.upd.latest;S.upd=u;buildAlerts();updBtn();if(u.available&&was!==u.latest)toast(`Panelito ${u.latest} is ready.`,{k:'info',btn:{label:'Update now',a:'updNow'}})})}
 const mitem=(a,v,i,l,c='')=>`<button class="mitem ${c}" data-a="${a}" data-v="${esc(v)}">${ic(i,16)}${l}</button>`;
 function palette(){S.pal={q:'',i:0};$('#modal').innerHTML=`<div class="ov" data-a="ovClick" style="padding-top:12vh"><div class="pal" role="dialog" aria-modal="true" aria-label="Search and commands"><label class="palin">${ic('search',20)}<input id="palq" data-in="palq" placeholder="Search pages, players, mods, actions…" autocomplete="off" aria-label="Search"><kbd>Esc</kbd></label><div class="palr" id="palr" role="listbox"></div></div></div>`;palR();setTimeout(()=>$('#palq').focus(),20)}
 function palItems(){const q=S.pal.q.trim().toLowerCase();const A=[];navItems().forEach(([v,l,i])=>A.push({g:'Go to',l,i,run:()=>go(v)}));A.push({g:'Appearance',l:'Theme and layout',i:'palette',run:()=>lookDlg()});A.push({g:'Appearance',l:document.documentElement.dataset.density==='compact'?'Switch to normal layout':'Switch to compact layout',i:'palette',run:()=>setLook('density',document.documentElement.dataset.density==='compact'?'normal':'compact')});THEMES.forEach(([k,l])=>A.push({g:'Appearance',l:'Theme: '+l,i:'palette',run:()=>setLook('theme',k)}));
@@ -817,7 +821,7 @@ const A2={
  logoutDlg:()=>{closePop();modal(`<header><span class="mi rose">${ic('logout',20)}</span><div><h2>Log out of ${esc(S.me?S.me.user:'qPanel')}?</h2><div class="mut sm">The panel forgets this qPanel login on this PC. The qPanel window opens so you, or someone else, can log in with another account. Unsaved drafts are lost.</div></div></header><footer><button class="btn gh" data-a="closeModal">Cancel</button><button class="btn pri" data-a="doLogout">Log out</button></footer>`)},
  doLogout:async()=>{closeModal();timers.forEach(clearInterval);timers=[];await closeAllTabs();FX.tabs=[];const r=await call('logout');if(r.ok)location.replace(location.pathname+'?loggedout')},
  updCheck:async()=>{closePop();const r=await call('update_check');if(r.ok){S.upd=r;buildAlerts();updBtn();toast(r.available?`Version ${r.latest} is ready.`:r.message||'You have the newest version.',{k:'info',btn:r.available?{label:'Update now',a:'updNow'}:null})}},
- updNow:async()=>{const b=$('#updbtn');if(b){b.disabled=true;b.lastChild.textContent='Updating…'}const r=await call('update_now');if(r.ok)toast(r.message);else if(b){b.disabled=false;b.lastChild.textContent='Update'}},
+ updNow:async()=>{const b=$('#updbtn');if(b){b.disabled=true;b.lastChild.textContent='Updating…'}$$('#updban .btn').forEach(x=>x.disabled=true);const r=await call('update_now');if(r.ok)toast(r.message);else if(b){b.disabled=false;b.lastChild.textContent='Update'}},
  shortcut:async()=>{closePop();const r=await call('make_shortcut');if(r.ok)toast(r.message)},
  range:t=>{S.range=t.dataset.v;S.hov=null;$$('[data-a=range]').forEach(b=>{b.classList.toggle('on',b.dataset.v===S.range);b.setAttribute('aria-pressed',b.dataset.v===S.range)});$('#ctip').hidden=true;loadHist()},
  dismiss:t=>{S.dismissed.add(t.dataset.v);buildAlerts();paint()},
@@ -849,6 +853,7 @@ const A2={
  /* mods */
  modTab:t=>{S.modTab=t.dataset.v;$$('[data-a=modTab]').forEach(b=>{b.classList.toggle('on',b.dataset.v===S.modTab);b.setAttribute('aria-selected',b.dataset.v===S.modTab)});refreshMods();if(S.modTab==='workshop'&&!S.ws)wsSearch(S.wq)},
  wsPage:t=>wsGo(+t.dataset.v),
+ updLater:()=>{try{localStorage.setItem('rp.updLater',S.upd.latest)}catch(e){}updBanner();toast('OK. The Update button stays in the top bar.',{k:'info'})},
  modTog:t=>{const m=S.mods.find(x=>x.modId===t.dataset.v);setMod(m.modId,{on:!m.on})},
  modOn:t=>setMod(t.dataset.v,{on:true}),addDep:t=>{const[id,name]=t.dataset.v.split('|');addMod(id,name)},
  modUpd:t=>setMod(t.dataset.v,{version:minfo(t.dataset.v).version}),
@@ -998,7 +1003,7 @@ async function connect(){$('#gatebtn').disabled=true;const r=await api('connect'
  if(!r.ok){showGate(r.needs_person?'qPanel needs you to log in first.':r.error);return}
  S.me=r;$('#gate').hidden=true;api('hide_qpanel');topbar();side();
  timers.forEach(clearInterval);timers=[every(5000,pollDash),every(5000,pollPlayers),every(2000,pollConsole),every(10000,pollPresence),every(10000,pollQp),setInterval(pollView,15000)];
- const h=location.hash.slice(1);go(VIEWS[h]?h:S.view);if(isOwner())liveTeam();if(isMod())loadMods(true);api('update_check').then(u=>{if(u.ok){S.upd=u;buildAlerts();updBtn()}})}
+ const h=location.hash.slice(1);go(VIEWS[h]?h:S.view);if(isOwner())liveTeam();if(isMod())loadMods(true);updPoll();setInterval(updPoll,30*60*1000)}
 /* ================= CUSTOM TITLE BAR =================
    The main window has no Windows frame, so Windows high contrast can't restyle it. Moving, resizing and
    snapping still go through Windows itself (see winframe.py); we only tell it where the mouse grabbed. */
