@@ -302,3 +302,12 @@ html[data-density=compact] #updban{padding:12px clamp(12px,2vw,22px) 0}
 .mfr .mfc2 select.in[data-ch=mfNeeds]{width:148px;max-width:148px}
 .mfr .mfc2 select.in[data-ch=mfBy]{width:178px;max-width:178px}
 .mfr .srch{flex:1 1 150px!important;min-width:130px}
+
+/* Mods: Clear button stands out while filters are on */
+.btn.mfclr{color:var(--ink);font-weight:600;border-color:color-mix(in srgb,var(--rose) 70%,transparent);
+ background:color-mix(in srgb,var(--rose) 16%,var(--s2));box-shadow:0 0 0 1px color-mix(in srgb,var(--rose) 25%,transparent),0 0 14px color-mix(in srgb,var(--rose) 35%,transparent);
+ animation:clrglow 2.4s ease-in-out infinite}
+.btn.mfclr:hover{background:color-mix(in srgb,var(--rose) 28%,var(--s2))}
+.btn.mfclr svg{color:var(--rose)}
+@keyframes clrglow{50%{box-shadow:0 0 0 1px color-mix(in srgb,var(--rose) 40%,transparent),0 0 22px color-mix(in srgb,var(--rose) 55%,transparent)}}
+@media (prefers-reduced-motion:reduce){.btn.mfclr{animation:none}}
