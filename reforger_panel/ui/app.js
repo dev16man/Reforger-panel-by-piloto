@@ -293,13 +293,16 @@ function addText(text){const out=[];for(const raw of text.split(/\r?\n/)){if(!ra
   else l={t:'',tag:'',m:raw,k:/error/i.test(raw)?'err':'info'};out.push(l)}
  if(!out.length)return;S.lines.push(...out);if(S.lines.length>3000)S.lines.splice(0,S.lines.length-3000);
  if(S.view==='console'&&!S.paused){const g=$('#log');if(g){const f=out.filter(passF);if(f.length){if(g.querySelector('.empty'))g.innerHTML='';g.insertAdjacentHTML('beforeend',f.map(lineH).join(''));while(g.children.length>800)g.firstChild.remove();if(S.follow)g.scrollTop=g.scrollHeight}}}
- if(S.view==='overview'){const mc=$('#minicon');if(mc){mc.innerHTML=S.lines.slice(-30).map(lineH).join('');mc.scrollTop=mc.scrollHeight}}}
+ if(S.view==='overview'){const mc=$('#minicon');if(mc){const atEnd=atBottom(mc),top=mc.scrollTop;mc.innerHTML=S.lines.slice(-60).map(lineH).join('');mc.scrollTop=atEnd?mc.scrollHeight:top}}}
 const CF=[['all','All'],['warn','Problems'],['join','Joins'],['rcon','RCON']];
 const passF=l=>{const f=S.conF;const okF=f==='all'||(f==='warn'?l.k==='warn'||l.k==='err':f==='rcon'?l.k==='rcon'||l.k==='cmd':l.k===f);return okF&&(!S.conQ||(l.m+' '+l.tag).toLowerCase().includes(S.conQ.toLowerCase()))};
 const hl=t=>{const e=esc(t);if(!S.conQ)return e;const q=esc(S.conQ).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');return e.replace(new RegExp(q,'gi'),m=>`<mark>${m}</mark>`)};
 /* RCON chatter (panels polling the player list, logins and drops) is hidden unless asked for */
 const RCN=/\[RCON\].*(Authorized as Client|Received Game Command: *(#players)?\s*$|Process Command: *#players|Dropped client|Connected clients)/;
 const noise=l=>!S.showRcon&&RCN.test(l.m||'');
+/* Follow turns itself off when you scroll up in the console and back on when you scroll to the bottom */
+const atBottom=el=>el.scrollHeight-el.scrollTop-el.clientHeight<24;
+document.addEventListener('scroll',e=>{const g=e.target;if(!g||g.id!=='log')return;const f=atBottom(g);if(f===S.follow)return;S.follow=f;const b=$('[data-a=follow]');if(b){b.classList.toggle('on',f);b.setAttribute('aria-pressed',f)}},true);
 const lineH=l=>noise(l)?'':l.tag||l.k==='cmd'?`<div class="ln k-${l.k}"><span class="ts">${l.t}</span><span class="tg">${esc(l.tag)}</span><span class="msg">${hl(l.m)}</span></div>`:`<div class="ln raw k-${l.k}"><span class="ts">${l.t}</span><span class="msg">${hl(l.m)}</span></div>`;
 const conLines=()=>{const ls=S.lines.filter(passF).slice(-800);return ls.length?ls.map(lineH).join(''):`<div class="empty">${S.lines.length?'No lines match.':'Waiting for the log…'}</div>`};
 const CMDS=[['#players','List everyone online with their Identity IDs'],['#kick','#kick <player #> — remove a player'],['#ban create','#ban create <player #> <seconds> <reason>'],['#ban list','Show bans, one page at a time'],['#ban remove','#ban remove <Identity ID>'],['#restart','Reload the scenario; players stay connected'],['#shutdown','Stop the server process; the host starts it again'],['#logout','Log the panel out of RCON admin']];
