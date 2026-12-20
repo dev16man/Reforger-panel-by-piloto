@@ -15,58 +15,126 @@ def _pkt(payload: bytes) -> bytes:
     return b"BE" + struct.pack("<I", zlib.crc32(payload) & 0xFFFFFFFF) + payload
 
 
-def rcon(password: str, command: str, port: int | None = None, timeout: float = 5) -> str:
-    """Log in, send one command, return the answer text. Raises RuntimeError on failure."""
-    addr = (settings.HOST, port or settings.RCON_PORT_DEFAULT)
-    with _rcon_lock, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-        s.settimeout(timeout)
-        try:
-            s.sendto(_pkt(b"\xff\x00" + password.encode()), addr)
-            while True:
-                data, _ = s.recvfrom(65535)
-                if data[7:8] == b"\x00":
-                    if data[8:9] != b"\x01":
-                        raise RuntimeError("RCON password refused (it may have just been changed)")
-                    break
-        except socket.timeout:
-            raise RuntimeError("RCON: no answer (server down or restarting?)") from None
+class _Session:
+    """One logged-in BattlEye RCON connection, kept open and reused for every command.
 
-        s.sendto(_pkt(b"\xff\x01\x00" + command.encode()), addr)
-        parts: dict[int, bytes] = {}
-        messages: list[bytes] = []
-        seen = []                      # (type, seq, length) for the debug line, no content
-        expected = None
-        deadline = time.time() + timeout
-        quiet_after = None             # once we have something, wait a little for more
-        s.settimeout(0.5)
-        while time.time() < deadline and not (quiet_after and time.time() > quiet_after):
+    Logging in again for each command made the server list a new client every few seconds
+    (up to its limit of 16), because it only forgets a client after ~45 s of silence.
+    A reader thread answers the server's pushed messages straight away, as the protocol requires."""
+
+    def __init__(self, password: str, addr):
+        self.password, self.addr = password, addr
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.sock.settimeout(0.5)
+        self.seq = 0
+        self.cv = threading.Condition()
+        self.replies: dict[int, dict] = {}    # seq -> {"parts": {}, "expected": n, "done": bool}
+        self.login: bool | None = None
+        self.alive = True
+        self.last_sent = 0.0
+        threading.Thread(target=self._read, daemon=True).start()
+        threading.Thread(target=self._keepalive, daemon=True).start()
+
+    def _send(self, payload: bytes):
+        self.sock.sendto(_pkt(payload), self.addr)
+        self.last_sent = time.time()
+
+    def _read(self):
+        while self.alive:
             try:
-                data, _ = s.recvfrom(65535)
+                data, _ = self.sock.recvfrom(65535)
             except socket.timeout:
                 continue
+            except OSError:
+                break
             kind = data[7:8]
-            seen.append((kind.hex(), data[8], len(data) - 9))
-            if kind == b"\x02":  # server message: must be acknowledged
-                s.sendto(_pkt(b"\xff\x02" + data[8:9]), addr)
-                messages.append(data[9:])
-                quiet_after = time.time() + 1.5
-                continue
-            if kind == b"\x01" and data[8:9] == b"\x00":
-                body = data[9:]
-                if body[:1] == b"\x00" and len(body) >= 3:   # multi-part answer
-                    expected = body[1]
-                    parts[body[2]] = body[3:]
-                    if len(parts) == expected:
-                        quiet_after = time.time() + 0.3
-                else:
-                    parts[0] = body
-                    # an empty reply may only mean "received": keep listening a bit
-                    quiet_after = time.time() + (2.0 if not body else 0.3)
-        if command.split()[0] != "#players":
-            print(f"[rcon] {command.split()[0]} packets (type, seq, bytes): {seen}", flush=True)
-        text = b"".join(parts[i] for i in sorted(parts)).decode("utf-8", "replace")
-        if not text.strip() and messages:
-            text = b"\n".join(messages).decode("utf-8", "replace")
+            with self.cv:
+                if kind == b"\x00":                         # login answer
+                    self.login = data[8:9] == b"\x01"
+                elif kind == b"\x02":                       # server message: acknowledge it
+                    try:
+                        self.sock.sendto(_pkt(b"\xff\x02" + data[8:9]), self.addr)
+                    except OSError:
+                        pass
+                elif kind == b"\x01":                       # answer to one of our commands
+                    seq, body = data[8], data[9:]
+                    r = self.replies.get(seq)
+                    if r is not None:
+                        if body[:1] == b"\x00" and len(body) >= 3:   # multi-part answer
+                            r["expected"] = body[1]
+                            r["parts"][body[2]] = body[3:]
+                            r["done"] = len(r["parts"]) == r["expected"]
+                        else:
+                            r["parts"][0] = body
+                            r["done"] = True
+                self.cv.notify_all()
+
+    def _keepalive(self):
+        while self.alive:
+            time.sleep(5)
+            if self.alive and self.login and time.time() - self.last_sent > 30:
+                try:
+                    self.command("", timeout=5)             # empty command = "still here"
+                except RuntimeError:
+                    self.close()
+
+    def open(self, timeout: float):
+        with self.cv:
+            self.login = None
+            self._send(b"\xff\x00" + self.password.encode())
+            if not self.cv.wait_for(lambda: self.login is not None, timeout):
+                raise RuntimeError("RCON: no answer (server down or restarting?)")
+            if not self.login:
+                raise RuntimeError("RCON password refused (it may have just been changed)")
+
+    def command(self, command: str, timeout: float = 5) -> str:
+        with self.cv:
+            seq = self.seq
+            self.seq = (self.seq + 1) % 256
+            r = self.replies[seq] = {"parts": {}, "expected": None, "done": False}
+            self._send(b"\xff\x01" + bytes([seq]) + command.encode())
+            ok = self.cv.wait_for(lambda: r["done"], timeout)
+            del self.replies[seq]
+        if not ok:
+            raise RuntimeError("RCON: no answer (server down or restarting?)")
+        return b"".join(r["parts"][i] for i in sorted(r["parts"])).decode("utf-8", "replace")
+
+    def close(self):
+        self.alive = False
+        try:
+            self.sock.close()
+        except OSError:
+            pass
+
+
+_session: _Session | None = None
+
+
+def rcon(password: str, command: str, port: int | None = None, timeout: float = 5) -> str:
+    """Send one command over the shared RCON login and return the answer text.
+    Raises RuntimeError on failure. Logs in again if the server forgot us (restart, new password)."""
+    global _session
+    addr = (settings.HOST, port or settings.RCON_PORT_DEFAULT)
+    with _rcon_lock:
+        for attempt in (1, 2):
+            if _session is None or not _session.alive or _session.password != password or _session.addr != addr:
+                if _session is not None:
+                    _session.close()
+                _session = _Session(password, addr)
+                try:
+                    _session.open(timeout)
+                except RuntimeError:
+                    _session.close()
+                    _session = None
+                    raise
+            try:
+                text = _session.command(command, timeout)
+                break
+            except RuntimeError:
+                _session.close()
+                _session = None
+                if attempt == 2:
+                    raise
         # Drop the server's own status lines ("Logged In! Client ID: #7", "Processing Command: ...").
         keep = [ln for ln in text.splitlines()
                 if not re.match(r"\s*(Logged In!|Processing Command:)", ln)]

@@ -124,8 +124,8 @@ function paintPresence(){const el=$('#pres');if(!el)return;const me=S.me?[{user:
 const lockOf=u=>{const l=S.locks.find(x=>(x.user||'').toLowerCase()===(u||'').toLowerCase());return l?'editing '+l.file.split('/').pop():''};
 function topbar(){
  $('.hamb').innerHTML=ic('menu',20);$('.search').insertAdjacentHTML('afterbegin',ic('search',17));
- {const lb=$('#lookbtn');if(lb&&!lb.firstChild)lb.innerHTML=ic('palette',19)} $('#bell').innerHTML=ic('bell',19)+`<span class="cnt" data-live="alerts" hidden></span>`;
- const m=S.me||{user:'…'};$('#mebtn').innerHTML=av(m.user,34)+`<div><b>${esc(m.user)}</b><span>${m.is_owner?'Owner':m.role==='modder'?'Modder':m.role?'Admin':''}</span></div>`;
+ {const lb=$('#lookbtn');if(lb&&!lb.firstChild)lb.innerHTML=ic('palette',17)+'<span>Theme</span>'} $('#bell').innerHTML=ic('bell',19)+`<span class="cnt" data-live="alerts" hidden></span>`;
+ const m=S.me||{user:'…'};$('#mebtn').innerHTML=av(m.user,28)+`<div><b>${esc(m.user)}</b><span>${m.is_owner?'Owner':m.role==='modder'?'Modder':m.role?'Admin':''}</span></div>`;
 }
 function go(v){if(!VIEWS[v]||!navItems().find(x=>x[0]===v))v='overview';if(S.view==='files'&&v!=='files')saveVS();
  S.view=v;$('#app').classList.remove('open');closePop();closeDrawer();render();try{history.replaceState(null,'','#'+v)}catch(e){}window.scrollTo(0,0);load(v)}
@@ -297,7 +297,10 @@ function addText(text){const out=[];for(const raw of text.split(/\r?\n/)){if(!ra
 const CF=[['all','All'],['warn','Problems'],['join','Joins'],['rcon','RCON']];
 const passF=l=>{const f=S.conF;const okF=f==='all'||(f==='warn'?l.k==='warn'||l.k==='err':f==='rcon'?l.k==='rcon'||l.k==='cmd':l.k===f);return okF&&(!S.conQ||(l.m+' '+l.tag).toLowerCase().includes(S.conQ.toLowerCase()))};
 const hl=t=>{const e=esc(t);if(!S.conQ)return e;const q=esc(S.conQ).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');return e.replace(new RegExp(q,'gi'),m=>`<mark>${m}</mark>`)};
-const lineH=l=>l.tag||l.k==='cmd'?`<div class="ln k-${l.k}"><span class="ts">${l.t}</span><span class="tg">${esc(l.tag)}</span><span class="msg">${hl(l.m)}</span></div>`:`<div class="ln raw k-${l.k}"><span class="ts">${l.t}</span><span class="msg">${hl(l.m)}</span></div>`;
+/* RCON chatter (panels polling the player list, logins and drops) is hidden unless asked for */
+const RCN=/\[RCON\].*(Authorized as Client|Received Game Command: *(#players)?\s*$|Process Command: *#players|Dropped client|Connected clients)/;
+const noise=l=>!S.showRcon&&RCN.test(l.m||'');
+const lineH=l=>noise(l)?'':l.tag||l.k==='cmd'?`<div class="ln k-${l.k}"><span class="ts">${l.t}</span><span class="tg">${esc(l.tag)}</span><span class="msg">${hl(l.m)}</span></div>`:`<div class="ln raw k-${l.k}"><span class="ts">${l.t}</span><span class="msg">${hl(l.m)}</span></div>`;
 const conLines=()=>{const ls=S.lines.filter(passF).slice(-800);return ls.length?ls.map(lineH).join(''):`<div class="empty">${S.lines.length?'No lines match.':'Waiting for the log…'}</div>`};
 const CMDS=[['#players','List everyone online with their Identity IDs'],['#kick','#kick <player #> — remove a player'],['#ban create','#ban create <player #> <seconds> <reason>'],['#ban list','Show bans, one page at a time'],['#ban remove','#ban remove <Identity ID>'],['#restart','Reload the scenario; players stay connected'],['#shutdown','Stop the server process; the host starts it again'],['#logout','Log the panel out of RCON admin']];
 function vConsole(){return `
@@ -307,6 +310,7 @@ function vConsole(){return `
   <div class="tb"><div class="seg" role="group" aria-label="Show">${CF.map(([k,l])=>`<button class="${S.conF===k?'on':''}" data-a="conF" data-v="${k}" aria-pressed="${S.conF===k}">${l}<span class="cnt" data-live="cnt-${k}"></span></button>`).join('')}</div>
    <label class="srch">${ic('search',16)}<input class="in" id="conq" data-in="conq" placeholder="Filter lines" value="${esc(S.conQ)}" aria-label="Filter lines"></label>
    <button class="btn sm ${S.follow?'on':''}" data-a="follow" aria-pressed="${S.follow}">${ic('down',15)}Follow</button>
+   <button class="btn sm ${S.showRcon?'on':''}" data-a="showRcon" aria-pressed="${!!S.showRcon}" title="RCON logins, drops and the panels' player-list checks">${ic(S.showRcon?'eye':'eyeoff',15)}RCON lines</button>
    <button class="btn sm" data-a="pauseCon" aria-pressed="${S.paused}">${S.paused?ic('play',14)+'Resume':ic('pause',14)+'Pause'}</button></div>
   <div class="log" id="log" role="log" tabindex="0" aria-label="Server console">${conLines()}</div>
   <div class="cmdbar"><span class="pr" aria-hidden="true">›</span><input class="in" id="cmd" data-in="cmd" placeholder="RCON command, e.g. #players" autocomplete="off" aria-label="RCON command"><button class="btn pri" data-a="sendCmd">Send</button>${['#players','#ban list'].map(c=>`<button class="btn" data-a="qcmd" data-v="${c}" title="Run ${c}">${c}</button>`).join('')}<div class="sugg" id="sugg" hidden></div></div>
@@ -748,7 +752,7 @@ function monTheme(m){m=m||window.monaco;if(!m)return;const v=n=>hx(cssv(n)),t=n=
   'diffEditor.insertedTextBackground':v('--ok')+'22','diffEditor.removedTextBackground':v('--bad')+'26','diffEditor.insertedLineBackground':v('--ok')+'14','diffEditor.removedLineBackground':v('--bad')+'18',
   'editorStickyScroll.background':v('--bg2'),'list.hoverBackground':v('--row'),'list.activeSelectionBackground':v('--s3'),'editorSuggestWidget.selectedBackground':v('--s3')}});
  m.editor.setTheme('reforger')}
-const THEMES=[['plum','Plum'],['midnight','Midnight'],['violet','Violet'],['ocean','Ocean'],['forest','Forest'],['ember','Ember'],['graphite','Graphite'],['oled','Pure black'],['light','Light'],['paper','Paper']];
+const THEMES=[['midnight','Midnight'],['plum','Plum'],['violet','Violet'],['ocean','Ocean'],['forest','Forest'],['ember','Ember'],['graphite','Graphite'],['oled','Pure black'],['light','Light'],['paper','Paper']];
 function setLook(k,v){const d=document.documentElement;d.dataset[k]=v;try{localStorage.setItem('rp.'+k,v)}catch(e){}api('ui_prefs',k,v);if(k==='theme')monTheme();if(window.Chart||S.view==='overview')paint&&paint()}
 function themeVars(t){const el=document.createElement('div');el.style.display='none';document.documentElement.appendChild(el);const keep=document.documentElement.dataset.theme;document.documentElement.dataset.theme=t;const c=getComputedStyle(document.documentElement),o={b:c.getPropertyValue('--bg').trim(),s:c.getPropertyValue('--s1').trim(),l:c.getPropertyValue('--ln2').trim(),a:c.getPropertyValue('--rose').trim()};document.documentElement.dataset.theme=keep;el.remove();return o}
 function lookDlg(){closePop();const cur=document.documentElement.dataset.theme,den=document.documentElement.dataset.density;
@@ -884,6 +888,7 @@ const A2={
  lbOpen:t=>{const i=S.info[t.dataset.v];if(!i||!i.images)return;S.lb={imgs:i.images,i:+t.dataset.i};lbShow()},
  lbStep:t=>{const L=S.lb;L.i=(L.i+ +t.dataset.d+L.imgs.length)%L.imgs.length;lbShow()},lbGo:t=>{S.lb.i=+t.dataset.i;lbShow()},
  lbClose:()=>lbClose(),lbBg:(t,e)=>{if(e.target===t||e.target.classList.contains('lbfig'))lbClose()},
+ showRcon:()=>{S.showRcon=!S.showRcon;render()},
  lookDlg:()=>lookDlg(),lookTheme:t=>{setLook('theme',t.dataset.v);lookDlg()},lookDen:t=>{setLook('density',t.dataset.v);lookDlg()},
  fxTrash:()=>trashDrawer(),trRestore:t=>trRestore(t.dataset.v),trReplace:t=>{closeModal();trRestore(t.dataset.v,true)},trView:t=>{closeDrawer();openFile(ROOT+'/panel/trash/'+t.dataset.v)},
  fxDownload:async t=>{closePop();const r=await call('file_download',t.dataset.v);if(r.ok&&r.saved)toast('Saved to '+r.saved)},

@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css">
+<script>document.write('<link rel="stylesheet" href="style.css?v='+(location.search.match(/[?&]v=(\w+)/)||['',Date.now()])[1]+'">')</script>
 <style>
 .gate{position:fixed;inset:0;z-index:100;display:grid;place-items:center;background:radial-gradient(80% 90% at 80% 0%,color-mix(in srgb,var(--rose) 22%,var(--bg)),transparent 60%),var(--bg);padding:16px}
 .gate[hidden]{display:none}
@@ -130,8 +130,8 @@ button.ftab{padding-right:14px}.ftab .lk{color:var(--warn)}
 .conwrap.full{grid-template-columns:minmax(0,1fr)!important}.conwrap.full .log{height:calc(100vh - 250px);min-height:300px;max-height:none}html[data-density=normal] .conwrap.full .log{height:calc(100vh - 300px)}.cstat2{display:flex;gap:6px;margin:0}.cstat2>div{background:var(--s1);border:1px solid var(--ln);border-radius:10px;padding:5px 12px;display:flex;flex-direction:column;min-width:72px}.cstat2 b{font:500 17px var(--h)}.cstat2 span{font-size:11.5px;color:var(--dim)}
 .bname{display:flex;flex-direction:column;line-height:1.15;min-width:0}.bname b{white-space:nowrap;font-size:16px;letter-spacing:-.01em}.bname small{font-size:11.5px;color:var(--dim);font-weight:500;letter-spacing:.01em}
 </style>
-<link rel="stylesheet" href="theme.css">
-<script>(function(){try{var d=document.documentElement;d.dataset.theme=localStorage.getItem('rp.theme')||'plum';d.dataset.density=localStorage.getItem('rp.density')||'compact'}catch(e){}})()</script>
+<script>document.write('<link rel="stylesheet" href="theme.css?v='+(location.search.match(/[?&]v=(\w+)/)||['',Date.now()])[1]+'">')</script>
+<script>(function(){try{var d=document.documentElement;d.dataset.theme=localStorage.getItem('rp.theme')||'midnight';d.dataset.density=localStorage.getItem('rp.density')||'compact'}catch(e){}})()</script>
 </head>
 <body>
 <div class="app" id="app">
@@ -143,7 +143,7 @@ button.ftab{padding-right:14px}.ftab .lk{color:var(--warn)}
       <button class="search" data-a="palette" aria-label="Search or run a command" title="Search or run a command (Ctrl K)"><span>Search players, mods, pages or run a command…</span><kbd>Ctrl K</kbd></button>
       <div class="grow"></div>
       <span class="chip" id="livechip"></span>
-      <button class="btn ico gh" data-a="lookDlg" aria-label="Theme and layout" title="Theme and layout" id="lookbtn"></button>
+      <button class="btn gh" data-a="lookDlg" aria-label="Theme and layout" title="Theme and layout" id="lookbtn"></button>
       <button class="btn ico gh belld" data-a="notifs" aria-label="Notifications" id="bell"></button>
       <button class="me" data-a="meMenu" id="mebtn" aria-label="Account menu"></button>
     </header>
@@ -162,7 +162,6 @@ button.ftab{padding-right:14px}.ftab .lk{color:var(--warn)}
 <div id="modal"></div>
 <div id="pop" hidden></div>
 <div id="toasts" aria-live="polite"></div>
-<script src="demo.js"></script>
-<script src="app.js"></script>
+<script>document.write('<script src="demo.js?v='+(location.search.match(/[?&]v=(\w+)/)||['',Date.now()])[1]+'"><\/script><script src="app.js?v='+(location.search.match(/[?&]v=(\w+)/)||['',Date.now()])[1]+'"><\/script>')</script>
 </body>
 </html>

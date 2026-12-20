@@ -800,9 +800,11 @@ def main():
     qp_win = webview.create_window("qPanel (log in here)", f"{settings.QP}/",  # NOT the service page: its live console never finishes loading
                                    width=1100, height=800, x=120, y=80, js_api=api._qp.bridge)
     api._qp.attach(qp_win)
-    api._win = webview.create_window(f"Panelito {__version__} · by Piloto", str(UI), js_api=api,
+    # the version stamp makes the window fetch fresh copies of the panel's files after an update
+    stamp = int(max(f.stat().st_mtime for f in UI.parent.iterdir() if f.is_file()))
+    api._win = webview.create_window(f"Panelito {__version__} · by Piloto", f"{UI}?v={stamp}", js_api=api,
                           width=1250, height=850, min_size=(900, 600), text_select=True,
-                          frameless=True, easy_drag=False, shadow=True, background_color="#140d14")
+                          frameless=True, easy_drag=False, shadow=True, background_color="#0e1320")
     from . import winframe
     api._win.events.shown += lambda: winframe.setup(api._win)
     webview.start(private_mode=False, storage_path=str(settings.BROWSER_PROFILE), http_server=True)

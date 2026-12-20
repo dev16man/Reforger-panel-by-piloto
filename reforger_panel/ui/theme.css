@@ -175,3 +175,14 @@ html.wmax .rz{display:none}
 .ovb h2 .chip{margin-left:6px;vertical-align:2px;font-weight:500}
 /* notifications bell: small count badge on the bell's shoulder, not over it */
 .belld .cnt{top:3px!important;right:2px!important;width:auto!important;min-width:15px;height:15px!important;padding:0 4px;border-radius:8px!important;font-size:9.5px!important;line-height:1;box-shadow:0 0 0 2px var(--bg)}
+/* top bar spacing: Live chip · theme · bell · account */
+.top #livechip{margin-right:6px}
+.top #bell{width:36px;height:36px}
+.top #lookbtn{height:32px;min-height:0;padding:0 10px 0 8px;gap:6px;font-size:12.5px;font-weight:500;color:var(--mut)}.top #lookbtn:hover{color:var(--ink)}
+.top #bell{margin-right:8px}
+.belld .cnt{top:1px!important;right:-1px!important}
+/* account button: smaller avatar, room on every side */
+.top .me{height:36px;padding:0 12px 0 5px!important;margin:0 6px 0 2px!important;gap:9px;border-radius:10px}
+.top .me:hover{background:color-mix(in srgb,var(--ink) 6%,transparent)}
+.top .me b{font-size:13px;line-height:1.15}.top .me span{font-size:11.5px;line-height:1.15}
+.wctl{margin-left:6px!important}
