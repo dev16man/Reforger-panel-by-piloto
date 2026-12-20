@@ -97,7 +97,7 @@ async function call(name,...a){const r=await api(name,...a);if(!r.ok){if(r.needs
 /* ================= state ================= */
 const S={view:'overview',me:null,a2s:{},peak:0,live:[],hist:{},range:'24',qp:null,qpAt:0,phase:null,
  players:[],playersAt:0,sel:new Set(),pq:'',pF:'all',pTab:'online',bans:null,sessions:[],
- lines:[],conF:'all',conQ:'',follow:true,paused:false,cmdHist:[],hi:0,sugI:0,consoleFile:'',
+ lines:[],conF:'all',conQ:'',follow:true,miniFollow:true,paused:false,cmdHist:[],hi:0,sugI:0,consoleFile:'',
  mods:null,saved:null,info:{},scenario:'',savedScenario:'',presets:[],modTab:'installed',mq:'',mf:{st:'all',needs:'',by:'',deep:false,sort:'order',rev:false},wq:'',ws:null,
  cfg:null,cfgVals:null,cfgMode:'form',json:null,
  fsPath:'',fsRows:null,fsOpen:null,fsText:'',
@@ -130,7 +130,7 @@ function topbar(){
 function go(v){if(!VIEWS[v]||!navItems().find(x=>x[0]===v))v='overview';if(S.view==='files'&&v!=='files')saveVS();
  S.view=v;$('#app').classList.remove('open');closePop();closeDrawer();render();try{history.replaceState(null,'','#'+v)}catch(e){}window.scrollTo(0,0);load(v)}
 function keep(fn){const a=document.activeElement;if(a&&a.tagName==='SELECT'&&$('#main').contains(a))return false;const id=a&&a.id,st=a&&a.selectionStart,en=a&&a.selectionEnd,y=scrollY;fn();if(id){const n=document.getElementById(id);if(n&&n!==document.activeElement){n.focus();try{n.setSelectionRange(st,en)}catch(e){}}}scrollTo(0,y);return true}
-function render(){$('#main').innerHTML=VIEWS[S.view]();$$('.nav').forEach(b=>b.classList.toggle('on',b.dataset.v===S.view));after();paint(true)}
+function render(){$('#main').innerHTML=VIEWS[S.view]();{const mc=$('#minicon');if(mc){S.miniFollow=true;mc.scrollTop=mc.scrollHeight}}$$('.nav').forEach(b=>b.classList.toggle('on',b.dataset.v===S.view));after();paint(true)}
 function after(){
  if(S.view==='overview'){const sv=$('#pchart');if(sv){chartRO.observe(sv);drawChart();sv.onmousemove=hover;sv.onmouseleave=()=>{S.hov=null;$('#hov')?.setAttribute('style','display:none');const t=$('#ctip');if(t)t.hidden=true}}}
  if(S.view==='console'){const l=$('#log');if(l)l.scrollTop=l.scrollHeight}
@@ -256,7 +256,7 @@ function vOverview(){const al=S.alerts.filter(a=>!S.dismissed.has(a.id));return 
    <div class="cwrap"><svg id="pchart" role="img" aria-label="Players online over time"></svg><div id="ctip" class="ctip" hidden></div></div></section>
   <section class="card attnc" id="attn">${attnHTML(al)}</section></div>
  <div class="ovg ovb"><section class="card"><div class="row between"><h2>Online now <span class="chip" data-live="pcount"></span></h2><button class="btn sm gh" data-a="go" data-v="players">Players ${ic('right',14)}</button></div><div class="ovpl" id="ovpl">${ovPlayersHTML()}</div></section>${isMod()?`<section class="card"><div class="row between"><h2>Files open</h2><button class="btn sm gh" data-a="go" data-v="files">Files ${ic('right',14)}</button></div><div style="margin-top:10px" id="lockl">${locksHTML()}</div></section>`:''}<section class="card"><div class="row between"><h2>Team activity</h2><button class="btn sm gh" data-a="go" data-v="audit">Audit log ${ic('right',14)}</button></div><ul class="plain feed" style="margin-top:12px" id="feed">${feedHTML()}</ul></section></div>
- ${isMod()?`<section class="card conc"><div class="row between"><h2>Console</h2><button class="btn sm gh" data-a="go" data-v="console">Open console ${ic('right',14)}</button></div><div class="minicon" id="minicon">${S.lines.slice(-30).map(lineH).join('')||'<div class="dim" style="padding:0 16px">Waiting for the log…</div>'}</div></section>`:''}
+ ${isMod()?`<section class="card conc"><div class="row between"><h2>Console</h2><span class="grow"></span><button class="btn sm" id="minifol" data-a="miniFollow" hidden>${ic('down',14)}Paused · jump to latest</button><button class="btn sm gh" data-a="go" data-v="console">Open console ${ic('right',14)}</button></div><div class="minicon" id="minicon">${S.lines.slice(-200).map(lineH).join('')||'<div class="dim" style="padding:0 16px">Waiting for the log…</div>'}</div></section>`:''}
 `}
 const attnHTML=al=>`<div class="row between"><h2>Needs attention</h2><span class="chip">${al.length}</span></div>${al.length?`<ul class="plain att" style="margin-top:12px">${al.map(a=>`<li><span class="ai ${a.k}">${ic(a.i,16)}</span><div class="grow"><b style="font-weight:600">${esc(a.t)}</b><div class="mut sm">${esc(a.s)}</div><div class="row g6" style="margin-top:8px">${a.b?`<button class="btn sm" data-a="${a.a}" data-v="${esc(a.v||'')}">${a.b}</button>`:''}<button class="btn sm gh" data-a="dismiss" data-v="${a.id}">Dismiss</button></div></div></li>`).join('')}</ul>`:`<div class="empty sm">${ic('check',22)}<div>All clear.</div></div>`}`;
 const ovPlayersHTML=()=>!online()?'<div class="dim sm">The server isn\'t answering.</div>':!S.players.length?'<div class="dim sm">Nobody is online right now.</div>':[...S.players].sort((a,b)=>(b.session||0)-(a.session||0)).map(p=>`<button class="ovp" data-a="openPlayer" data-v="${esc(p.id)}" title="Open ${esc(p.name)}">${av(p.name,24)}<b>${esc(p.name)}</b>${p.note?`<span class="chip warn" title="${esc(p.note)}">note</span>`:''}<span class="dim sm grow" style="text-align:right">${p.session!=null?dur(p.session):''}</span></button>`).join('');
@@ -293,7 +293,7 @@ function addText(text){const out=[];for(const raw of text.split(/\r?\n/)){if(!ra
   else l={t:'',tag:'',m:raw,k:/error/i.test(raw)?'err':'info'};out.push(l)}
  if(!out.length)return;S.lines.push(...out);if(S.lines.length>3000)S.lines.splice(0,S.lines.length-3000);
  if(S.view==='console'&&!S.paused){const g=$('#log');if(g){const f=out.filter(passF);if(f.length){if(g.querySelector('.empty'))g.innerHTML='';g.insertAdjacentHTML('beforeend',f.map(lineH).join(''));while(g.children.length>800)g.firstChild.remove();if(S.follow)g.scrollTop=g.scrollHeight}}}
- if(S.view==='overview'){const mc=$('#minicon');if(mc){const atEnd=atBottom(mc),top=mc.scrollTop;mc.innerHTML=S.lines.slice(-60).map(lineH).join('');mc.scrollTop=atEnd?mc.scrollHeight:top}}}
+ if(S.view==='overview'){const mc=$('#minicon');if(mc){const top=mc.scrollTop;mc.innerHTML=S.lines.slice(-200).map(lineH).join('')||'<div class="dim" style="padding:0 16px">Waiting for the log…</div>';mc.scrollTop=S.miniFollow?mc.scrollHeight:top}}}
 const CF=[['all','All'],['warn','Problems'],['join','Joins'],['rcon','RCON']];
 const passF=l=>{const f=S.conF;const okF=f==='all'||(f==='warn'?l.k==='warn'||l.k==='err':f==='rcon'?l.k==='rcon'||l.k==='cmd':l.k===f);return okF&&(!S.conQ||(l.m+' '+l.tag).toLowerCase().includes(S.conQ.toLowerCase()))};
 const hl=t=>{const e=esc(t);if(!S.conQ)return e;const q=esc(S.conQ).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');return e.replace(new RegExp(q,'gi'),m=>`<mark>${m}</mark>`)};
@@ -302,7 +302,7 @@ const RCN=/\[RCON\].*(Authorized as Client|Received Game Command: *(#players)?\s
 const noise=l=>!S.showRcon&&RCN.test(l.m||'');
 /* Follow turns itself off when you scroll up in the console and back on when you scroll to the bottom */
 const atBottom=el=>el.scrollHeight-el.scrollTop-el.clientHeight<24;
-document.addEventListener('scroll',e=>{const g=e.target;if(!g||g.id!=='log')return;const f=atBottom(g);if(f===S.follow)return;S.follow=f;const b=$('[data-a=follow]');if(b){b.classList.toggle('on',f);b.setAttribute('aria-pressed',f)}},true);
+document.addEventListener('scroll',e=>{const g=e.target;if(g&&g.id==='minicon'){const f=atBottom(g);if(f!==S.miniFollow){S.miniFollow=f;const b=$('#minifol');if(b)b.hidden=f}return}if(!g||g.id!=='log')return;const f=atBottom(g);if(f===S.follow)return;S.follow=f;const b=$('[data-a=follow]');if(b){b.classList.toggle('on',f);b.setAttribute('aria-pressed',f)}},true);
 const lineH=l=>noise(l)?'':l.tag||l.k==='cmd'?`<div class="ln k-${l.k}"><span class="ts">${l.t}</span><span class="tg">${esc(l.tag)}</span><span class="msg">${hl(l.m)}</span></div>`:`<div class="ln raw k-${l.k}"><span class="ts">${l.t}</span><span class="msg">${hl(l.m)}</span></div>`;
 const conLines=()=>{const ls=S.lines.filter(passF).slice(-800);return ls.length?ls.map(lineH).join(''):`<div class="empty">${S.lines.length?'No lines match.':'Waiting for the log…'}</div>`};
 const CMDS=[['#players','List everyone online with their Identity IDs'],['#kick','#kick <player #> — remove a player'],['#ban create','#ban create <player #> <seconds> <reason>'],['#ban list','Show bans, one page at a time'],['#ban remove','#ban remove <Identity ID>'],['#restart','Reload the scenario; players stay connected'],['#shutdown','Stop the server process; the host starts it again'],['#logout','Log the panel out of RCON admin']];
@@ -891,6 +891,7 @@ const A2={
  lbOpen:t=>{const i=S.info[t.dataset.v];if(!i||!i.images)return;S.lb={imgs:i.images,i:+t.dataset.i};lbShow()},
  lbStep:t=>{const L=S.lb;L.i=(L.i+ +t.dataset.d+L.imgs.length)%L.imgs.length;lbShow()},lbGo:t=>{S.lb.i=+t.dataset.i;lbShow()},
  lbClose:()=>lbClose(),lbBg:(t,e)=>{if(e.target===t||e.target.classList.contains('lbfig'))lbClose()},
+ miniFollow:()=>{S.miniFollow=true;const mc=$('#minicon');if(mc)mc.scrollTop=mc.scrollHeight;$('#minifol').hidden=true},
  showRcon:()=>{S.showRcon=!S.showRcon;render()},
  lookDlg:()=>lookDlg(),lookTheme:t=>{setLook('theme',t.dataset.v);lookDlg()},lookDen:t=>{setLook('density',t.dataset.v);lookDlg()},
  fxTrash:()=>trashDrawer(),trRestore:t=>trRestore(t.dataset.v),trReplace:t=>{closeModal();trRestore(t.dataset.v,true)},trView:t=>{closeDrawer();openFile(ROOT+'/panel/trash/'+t.dataset.v)},
