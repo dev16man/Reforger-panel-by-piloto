@@ -44,6 +44,7 @@ class Files:
         self._sftp = None
         self._last_use = 0.0
         self._console = {"path": "", "offset": 0}
+        self._hist_cache: dict[str, tuple] = {}
         self._idle_watch()
 
     # ------------------------------------------------------------------ plumbing
@@ -130,15 +131,22 @@ class Files:
         for _ in range(months):
             folder = f"{P}/log/{day:%Y-%m}"
             try:
-                names = [e.filename for e in await s.readdir(folder) if e.filename.endswith(".jsonl")]
+                names = [(e.filename, e.attrs.size, e.attrs.mtime) for e in await s.readdir(folder)
+                         if e.filename.endswith(".jsonl")]
             except asyncssh.SFTPNoSuchFile:
                 names = []
-            for n in names:
-                for ln in (await self._read_bytes(f"{folder}/{n}")).decode("utf-8", "replace").splitlines():
-                    try:
-                        out.append(json.loads(ln))
-                    except ValueError:
-                        pass
+            for n, size, mtime in names:
+                path = f"{folder}/{n}"
+                hit = self._hist_cache.get(path)
+                if not hit or hit[0] != (size, mtime):       # only re-read files that changed
+                    rows = []
+                    for ln in (await self._read_bytes(path)).decode("utf-8", "replace").splitlines():
+                        try:
+                            rows.append(json.loads(ln))
+                        except ValueError:
+                            pass
+                    hit = self._hist_cache[path] = ((size, mtime), rows)
+                out.extend(hit[1])
             day = (day - datetime.timedelta(days=1)).replace(day=1)
         return sorted(out, key=lambda e: e.get("t", ""), reverse=True)
 

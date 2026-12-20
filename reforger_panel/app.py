@@ -36,7 +36,7 @@ def _err(msg, **data):
     return {"ok": False, "error": str(msg), **data}
 
 
-QUIET = {"win", "host_stats", "ui_prefs", "quick_status", "renew_lock", "console_tail", "locks", "dashboard", "players", "presence", "player_history",
+QUIET = {"activity_qpanel", "win", "host_stats", "ui_prefs", "quick_status", "renew_lock", "console_tail", "locks", "dashboard", "players", "presence", "player_history",
          "qpanel_status", "activity", "mods_state", "config_form", "list_dir", "bans", "recent_sessions", "owner_overview"}
 
 
@@ -150,6 +150,11 @@ class Api:
         self._qp.command(what)
         self._record(what)
         return _ok(message=f"{what.capitalize()} sent to qPanel.")
+
+    @action
+    def activity_qpanel(self):
+        """qPanel's own start/stop/restart log: slow (read through the qPanel window), so fetched apart."""
+        return _ok(rows=[dict(r, origin="qPanel") for r in self._qp.activity()])
 
     @action
     def activity(self, include_qpanel=True):

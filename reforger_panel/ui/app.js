@@ -91,7 +91,8 @@ const thumb=(m,s=42,r=10)=>{const[a,b,g]=modCol(m.id||m.modId);return `<span cla
 
 /* ================= api ================= */
 let API=null;
-async function api(name,...a){try{const r=await API[name](...a);return r||{ok:false,error:'No answer'}}catch(e){return{ok:false,error:String(e&&e.message||e)}}}
+const RECORDED=new Set(['kick','ban','unban','rcon_command','apply_mods','save_presets','config_save','config_new_password','save_file','file_new','file_rename','file_delete','file_upload','trash_restore','server_command','owner_add','owner_remove','owner_set_group','owner_set_active','owner_set_identity','owner_remove_admin_id','owner_rotate']);
+async function api(name,...a){let r;try{r=await API[name](...a)||{ok:false,error:'No answer'}}catch(e){r={ok:false,error:String(e&&e.message||e)}}if(r.ok&&RECORDED.has(name))setTimeout(pollAudit,150);return r}
 async function call(name,...a){const r=await api(name,...a);if(!r.ok){if(r.needs_person)showGate(r.error);else toast(r.error,{k:'bad'})}return r}
 
 /* ================= state ================= */
@@ -225,14 +226,14 @@ async function liveCfg(){if(S.cfgMode!=='form'||!S.cfg)return;const r=await api(
 async function liveTeam(){const r=await api('owner_overview');if(!r.ok)return;const k=JSON.stringify([r.users,r.other_admin_ids,r.rcon_in_sync]);if(k===S.teamK&&S.team&&JSON.stringify([S.team.users,S.team.other_admin_ids,S.team.rcon_in_sync])===k)return;S.teamK=k;S.team=r;buildAlerts();if(S.view==='team'&&!$('#modal').innerHTML)keep(render)}
 let tick=0;
 async function pollView(){if(!S.me||document.hidden||S.busy.view)return;S.busy.view=1;tick++;const v=S.view;
- try{if(v==='overview'){await loadAudit(false,true);if(isMod()&&tick%2===0)await liveMods()}
+ try{if(v==='overview'){if(isMod()&&tick%6===0)await liveMods()}
  else if(v==='players'){if(S.pTab==='bans')await loadBans(true);else if(S.pTab==='recent')await loadSessions()}
  else if(v==='mods')await liveMods();
- else if(v==='config'){await liveCfg();if(tick%2===0)await liveMods()}
+ else if(v==='config'){await liveCfg();if(tick%6===0)await liveMods()}
  else if(v==='files')await liveFiles();
  else if(v==='team')await liveTeam();
- else if(v==='audit'&&tick%2===0)await loadAudit(true,true);
- if(isOwner()&&v!=='team'&&tick%6===0)await liveTeam()}finally{S.busy.view=0}}
+ 
+ if(isOwner()&&v!=='team'&&tick%18===0)await liveTeam()}finally{S.busy.view=0}}
 
 /* ================= OVERVIEW ================= */
 const TOPO=(()=>{let o='';const ring=(cx,cy,k0,k1,sx,ph)=>{for(let k=k0;k<=k1;k++){const r=k*19;let d='';for(let a=0;a<=72;a++){const t=a/72*Math.PI*2;const rr=r*(1+.16*Math.sin(3*t+k*.5+ph)+.07*Math.sin(7*t-k*.3));d+=(a?'L':'M')+(cx+Math.cos(t)*rr*sx).toFixed(1)+' '+(cy+Math.sin(t)*rr).toFixed(1)}o+=`<path d="${d}Z"/>`}};ring(470,150,1,12,1.45,0);ring(170,330,1,6,1.2,2);return o})();
@@ -753,7 +754,11 @@ const KIC={server:['restart','rose'],players:['ban','warn'],files:['file','ok'],
 const actText=(a,short)=>{const x=(a.action||'').toLowerCase(),s=a.source||'';const M={start:'started the server',stop:'stopped the server',restart:'restarted the server',kick:'kicked',ban:'banned',unban:'unbanned',rcon:'ran an RCON command',save:'saved a file',mods:'changed the mods',config:'changed the server config','add-person':'added a person','remove-person':'removed a person','change-group':'changed a role','set-identity':'linked an Identity ID','lock-takeover':'took over a file',presets:'saved mod presets','new-password':'made a new password','rotate-passwords':'made new passwords',suspend:'suspended someone',activate:'activated someone',restore:'restored a deleted file','new-file':'created a file','new-folder':'created a folder',rename:'renamed a file',delete:'deleted a file',upload:'uploaded a file',logout:'logged out of the panel'};let d=s;if(short&&d){const f=/(?:^|,\s*)(?:file|path|name):\s*([^,]+)/.exec(d);d=f?f[1].trim().split('/').pop():d.length>48?d.slice(0,46)+'…':d}return (M[x]||x)+(d?' — '+d:'')};
 const timeOf=t=>{const d=new Date(t);if(!isNaN(d))return hm(d);const m=/(\d\d:\d\d)/.exec(t||'');return m?m[1]:''};
 const isoOf=t=>{const d=new Date(t);if(!isNaN(d))return d.toISOString();const m=/^(\d\d)\/(\d\d)\/(\d{4}) (\d\d:\d\d:\d\d)/.exec(t||'');return m?new Date(`${m[3]}-${m[1]}-${m[2]}T${m[4]}`).toISOString():''};
-async function loadAudit(full,quiet){const r=await api('activity',!!full);if(!r.ok){if(full&&!quiet)toast(r.error,{k:'bad'});return}if(quiet&&S.audit&&JSON.stringify(r.rows.map(a=>a.time+a.action+a.user))===S.auditK)return;S.auditK=JSON.stringify(r.rows.map(a=>a.time+a.action+a.user));S.audit=r.rows.map(a=>({...a,iso:isoOf(a.time)})).sort((a,b)=>(b.iso||'').localeCompare(a.iso||''));const f=$('#feed');if(f)f.innerHTML=feedHTML();if(S.view==='audit')$('#alist').innerHTML=aList()}
+function auditMerge(qp){const rows=[...(S.panelLog||[]),...(qp?S.qpLog||[]:[])];const k=JSON.stringify(rows.map(a=>a.time+a.action+a.user));if(S.audit&&k===S.auditK)return;S.auditK=k;S.audit=rows.map(a=>({...a,iso:isoOf(a.time)})).sort((a,b)=>(b.iso||'').localeCompare(a.iso||''));const f=$('#feed');if(f)f.innerHTML=feedHTML();if(S.view==='audit'){const l=$('#alist');if(l)l.innerHTML=aList()}}
+async function loadAudit(qp,quiet){
+ if(qp&&!S.busy.qpl&&(!quiet||Date.now()-(S.qpLogAt||0)>=30000)){S.busy.qpl=1;api('activity_qpanel').then(q=>{S.busy.qpl=0;if(q.ok){S.qpLog=q.rows;S.qpLogAt=Date.now();auditMerge(S.view==='audit')}else if(!quiet)toast(q.error,{k:'bad'})})}
+ const r=await api('activity',false);if(!r.ok){if(qp&&!quiet)toast(r.error,{k:'bad'});return}S.panelLog=r.rows;auditMerge(qp)}
+async function pollAudit(){if(!S.me||document.hidden||S.busy.aud||!['overview','audit'].includes(S.view))return;S.busy.aud=1;try{await loadAudit(S.view==='audit',true)}finally{S.busy.aud=0}}
 function vAudit(){return `
  <div class="ph"><div class="grow"><h1>Audit log</h1><div class="sub">Panel actions${isMod()?' from the whole team':' from this PC'} and qPanel's own start, stop and restart log.</div></div><button class="btn" data-a="auditRefresh">${ic('restart',16)}Refresh</button></div>
  <div class="tb"><label class="srch">${ic('search',16)}<input class="in" id="aq" data-in="aq" placeholder="Search actions or people" value="${esc(S.aq)}" aria-label="Search the audit log"></label><div class="seg" role="group">${Object.entries(AK).map(([k,l])=>`<button class="${S.aF===k?'on':''}" data-a="aF" data-v="${k}">${l}</button>`).join('')}</div></div>
@@ -797,7 +802,7 @@ function updBtn(){const b=$('#updbtn');if(!b)return;const on=!!(S.upd&&S.upd.ava
 function updBanner(){const el=$('#updban');if(!el)return;const u=S.upd;let later='';try{later=localStorage.getItem('rp.updLater')||''}catch(e){}
  const show=!!(u&&u.available&&later!==u.latest);el.hidden=!show;if(!show){el.innerHTML='';return}
  el.innerHTML=`<div class="updban" role="status"><span class="ubic">${ic('download',20)}</span><div class="grow"><b>Panelito ${esc(u.latest)} is ready</b><div class="sm">You have ${esc(u.current)}. Updating takes about a minute; Panelito closes and opens again by itself.</div></div><button class="btn sm gh" data-a="updLater">Later</button><button class="btn pri" data-a="updNow">${ic('download',16)}Update now</button></div>`}
-function updPoll(){api('update_check').then(u=>{if(!u.ok)return;const was=S.upd&&S.upd.latest;S.upd=u;buildAlerts();updBtn();if(u.available&&was!==u.latest)toast(`Panelito ${u.latest} is ready.`,{k:'info',btn:{label:'Update now',a:'updNow'}})})}
+function updPoll(){S.updAt=Date.now();api('update_check').then(u=>{if(!u.ok)return;const was=S.upd&&S.upd.latest;S.upd=u;buildAlerts();updBtn();if(u.available&&was!==u.latest)toast(`Panelito ${u.latest} is ready.`,{k:'info',btn:{label:'Update now',a:'updNow'}})})}
 const mitem=(a,v,i,l,c='')=>`<button class="mitem ${c}" data-a="${a}" data-v="${esc(v)}">${ic(i,16)}${l}</button>`;
 function palette(){S.pal={q:'',i:0};$('#modal').innerHTML=`<div class="ov" data-a="ovClick" style="padding-top:12vh"><div class="pal" role="dialog" aria-modal="true" aria-label="Search and commands"><label class="palin">${ic('search',20)}<input id="palq" data-in="palq" placeholder="Search pages, players, mods, actions…" autocomplete="off" aria-label="Search"><kbd>Esc</kbd></label><div class="palr" id="palr" role="listbox"></div></div></div>`;palR();setTimeout(()=>$('#palq').focus(),20)}
 function palItems(){const q=S.pal.q.trim().toLowerCase();const A=[];navItems().forEach(([v,l,i])=>A.push({g:'Go to',l,i,run:()=>go(v)}));A.push({g:'Appearance',l:'Theme and layout',i:'palette',run:()=>lookDlg()});A.push({g:'Appearance',l:document.documentElement.dataset.density==='compact'?'Switch to normal layout':'Switch to compact layout',i:'palette',run:()=>setLook('density',document.documentElement.dataset.density==='compact'?'normal':'compact')});THEMES.forEach(([k,l])=>A.push({g:'Appearance',l:'Theme: '+l,i:'palette',run:()=>setLook('theme',k)}));
@@ -1003,8 +1008,8 @@ let timers=[];
 async function connect(){$('#gatebtn').disabled=true;const r=await api('connect');$('#gatebtn').disabled=false;
  if(!r.ok){showGate(r.needs_person?'qPanel needs you to log in first.':r.error);return}
  S.me=r;$('#gate').hidden=true;api('hide_qpanel');topbar();side();
- timers.forEach(clearInterval);timers=[every(5000,pollDash),every(5000,pollPlayers),every(2000,pollConsole),every(10000,pollPresence),every(10000,pollQp),setInterval(pollView,15000)];
- const h=location.hash.slice(1);go(VIEWS[h]?h:S.view);if(isOwner())liveTeam();if(isMod())loadMods(true);updPoll();setInterval(updPoll,30*60*1000)}
+ timers.forEach(clearInterval);timers=[every(5000,pollDash),every(5000,pollPlayers),every(2000,pollConsole),every(10000,pollPresence),every(10000,pollQp),setInterval(pollView,5000),setInterval(pollAudit,2000)];
+ const h=location.hash.slice(1);go(VIEWS[h]?h:S.view);if(isOwner())liveTeam();if(isMod())loadMods(true);updPoll();setInterval(updPoll,150*1000);addEventListener('focus',()=>{if(Date.now()-(S.updAt||0)>60000)updPoll()})}
 /* ================= CUSTOM TITLE BAR =================
    The main window has no Windows frame, so Windows high contrast can't restyle it. Moving, resizing and
    snapping still go through Windows itself (see winframe.py); we only tell it where the mouse grabbed. */
