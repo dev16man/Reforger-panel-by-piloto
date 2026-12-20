@@ -1,3 +1,5 @@
+/* Keep the panel's own colours when Windows high contrast is on */
+html,html *,html *::before,html *::after{forced-color-adjust:none}
 /* Themes: every colour in the panel comes from these variables. */
 :root,html[data-theme=plum]{color-scheme:dark;--bg:#1a0f1f;--bg2:#140b18;--bg3:#120a16;--s1:#21142a;--s2:#2a1b33;--s3:#35243f;--ln:#3a2944;--ln2:#4c3757;--row:#2d1f36;--ink:#f8eff9;--mut:#bfadc6;--dim:#927d9b;--rose:#ff8fa3;--rose2:#ffb8c4;--dusk:#a28dbb;--ok:#79e2c0;--warn:#ffc46b;--bad:#ff6b81;--info:#9cc8ff;--onrose:#2a0d16}
 html[data-theme=midnight]{color-scheme:dark;--bg:#0e1320;--bg2:#0b0f1a;--bg3:#080b13;--s1:#141b2b;--s2:#1b2336;--s3:#243049;--ln:#26304a;--ln2:#34415f;--row:#1c2539;--ink:#eef2fb;--mut:#a9b4cc;--dim:#7884a0;--rose:#7aa2ff;--rose2:#a9c1ff;--dusk:#8f9cc4;--ok:#6fdcb4;--warn:#ffc46b;--bad:#ff6b81;--info:#8fd0ff;--onrose:#0a1430}
@@ -101,3 +103,5 @@ html[data-density=compact] .figs{gap:16px}html[data-density=compact] .figs b{fon
 html[data-density=compact] .chartc .figs{margin-top:8px!important}
 html[data-density=compact] .ovg{gap:12px}
 html[data-density=compact] .att li{padding-top:7px;padding-bottom:7px}
+/* Overview: give Needs attention more room next to the chart */
+@media(min-width:1181px){.ovg:not(.ovb){grid-template-columns:minmax(0,3fr) minmax(340px,2fr)}}
