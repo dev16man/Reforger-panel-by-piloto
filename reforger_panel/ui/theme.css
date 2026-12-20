@@ -173,3 +173,5 @@ html.wmax .rz{display:none}
 .ovp:hover{background:color-mix(in srgb,var(--ink) 6%,transparent)}
 .ovp b{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .ovb h2 .chip{margin-left:6px;vertical-align:2px;font-weight:500}
+/* notifications bell: small count badge on the bell's shoulder, not over it */
+.belld .cnt{top:3px!important;right:2px!important;width:auto!important;min-width:15px;height:15px!important;padding:0 4px;border-radius:8px!important;font-size:9.5px!important;line-height:1;box-shadow:0 0 0 2px var(--bg)}
