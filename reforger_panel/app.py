@@ -623,7 +623,7 @@ class Api:
     def update_now(self):
         out = update.upgrade_and_restart()
         threading.Timer(2.0, lambda: [w.destroy() for w in list(webview.windows)]).start()
-        return _ok(message="Updated. The new version is starting; this window closes.", output=out)
+        return _ok(message="Closing to update. A small window shows the progress, then Panelito opens again.", output=out)
 
     @action
     def make_shortcut(self):

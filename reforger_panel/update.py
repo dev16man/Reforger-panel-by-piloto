@@ -63,6 +63,78 @@ def check() -> dict:
             "can_update": _uv() is not None}
 
 
+# The helper shows its own small window: the panel is closed while it works.
+_UPDATER = r"""# written by Panelito when you click Update
+$ErrorActionPreference = 'Continue'
+$uv = @UV@; $log = @LOG@; $src = @SRC@; $old = @OLD@
+"Panelito update from $old  $(Get-Date)" | Set-Content $log
+function Log($t) { $t | Add-Content $log }
+
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+[System.Windows.Forms.Application]::EnableVisualStyles()
+$bg = [System.Drawing.Color]::FromArgb(14,19,32); $fg = [System.Drawing.Color]::FromArgb(230,233,242)
+$dim = [System.Drawing.Color]::FromArgb(150,158,180)
+$f = New-Object System.Windows.Forms.Form
+$f.Text = 'Updating Panelito'; $f.Size = New-Object System.Drawing.Size(440,190)
+$f.StartPosition = 'CenterScreen'; $f.FormBorderStyle = 'FixedDialog'; $f.MaximizeBox = $false; $f.MinimizeBox = $false
+$f.BackColor = $bg; $f.ForeColor = $fg; $f.TopMost = $true; $f.ShowInTaskbar = $true
+$h = New-Object System.Windows.Forms.Label
+$h.Text = 'Updating Panelito'; $h.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 13)
+$h.Location = New-Object System.Drawing.Point(22,16); $h.AutoSize = $true; $f.Controls.Add($h)
+$st = New-Object System.Windows.Forms.Label
+$st.Font = New-Object System.Drawing.Font('Segoe UI', 10); $st.ForeColor = $dim
+$st.Location = New-Object System.Drawing.Point(24,52); $st.Size = New-Object System.Drawing.Size(390,40); $f.Controls.Add($st)
+$pb = New-Object System.Windows.Forms.ProgressBar
+$pb.Location = New-Object System.Drawing.Point(24,98); $pb.Size = New-Object System.Drawing.Size(376,10)
+$pb.Maximum = 100; $f.Controls.Add($pb)
+$btn = New-Object System.Windows.Forms.Button
+$btn.Text = 'Close'; $btn.Location = New-Object System.Drawing.Point(320,118); $btn.Size = New-Object System.Drawing.Size(80,28)
+$btn.FlatStyle = 'Flat'; $btn.Visible = $false; $btn.Add_Click({ $f.Close() }); $f.Controls.Add($btn)
+$f.Show(); $f.Activate()
+function Pump($ms) { $end = (Get-Date).AddMilliseconds($ms); while ((Get-Date) -lt $end) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 40 } }
+function Stage($text, $pct, $marquee) {
+    $st.Text = $text; Log $text
+    if ($marquee) { $pb.Style = 'Marquee'; $pb.MarqueeAnimationSpeed = 25 } else { $pb.Style = 'Continuous'; $pb.Value = $pct }
+    Pump 150
+}
+function Fail($text) {
+    Log "FAILED: $text"
+    $pb.Style = 'Continuous'; $pb.Value = 0
+    $h.Text = 'Update failed'; $st.ForeColor = [System.Drawing.Color]::FromArgb(255,138,138)
+    $st.Text = "$text`nRun Install-Panelito.cmd to update by hand."; $btn.Visible = $true
+    while ($f.Visible) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 50 }
+    exit 1
+}
+
+Stage 'Step 1 of 3: waiting for Panelito to close...' 10 $false
+foreach ($id in @(@PIDS@)) {
+    $p = Get-Process -Id $id -ErrorAction SilentlyContinue
+    $until = (Get-Date).AddSeconds(60)
+    while ($p -and -not $p.HasExited -and (Get-Date) -lt $until) { Pump 200 }
+}
+Pump 1500
+
+Stage 'Step 2 of 3: downloading and installing the new version...' 0 $true
+$out = Join-Path $env:TEMP 'panelito-update-out.txt'; $err = Join-Path $env:TEMP 'panelito-update-err.txt'
+$proc = Start-Process -FilePath $uv -ArgumentList @('tool','install','--force','--refresh-package','reforger-panel','--python','">=3.12"',$src) `
+        -WindowStyle Hidden -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
+$null = $proc.Handle   # without this PowerShell never reports the exit code
+while (-not $proc.HasExited) { Pump 200 }
+$proc.WaitForExit()
+Get-Content $out, $err -ErrorAction SilentlyContinue | Add-Content $log
+if ($proc.ExitCode -ne 0) { Fail "Installing failed (code $($proc.ExitCode)). Details are in $log" }
+
+Stage 'Step 3 of 3: starting Panelito...' 90 $false
+$bin = ((& $uv tool dir --bin 2>$null) | Out-String).Trim()
+$exe = Join-Path $bin 'reforger-panel.exe'
+if (-not (Test-Path $exe)) { Fail "Installed, but $exe is missing." }
+Start-Process $exe
+$pb.Value = 100; $st.Text = 'Done. Panelito is opening.'; Log 'Started'
+Pump 2500
+$f.Close()
+"""
+
+
 def _ps_quote(v) -> str:
     return "'" + str(v).replace("'", "''") + "'"
 
@@ -79,22 +151,9 @@ def upgrade_and_restart() -> str:
     log = settings.LOCAL_DIR / "update.log"
     script = settings.LOCAL_DIR / "update.ps1"
     pids = ",".join(str(p) for p in {os.getpid(), os.getppid()})
-    script.write_text(f"""# written by Panelito when you click Update
-$ErrorActionPreference = 'Continue'
-$uv = {_ps_quote(uv)}
-Start-Transcript -Path {_ps_quote(log)} -Force | Out-Null
-'Waiting for Panelito to close...'
-foreach ($i in @({pids})) {{ Wait-Process -Id $i -Timeout 60 -ErrorAction SilentlyContinue }}
-Start-Sleep 2
-'Installing the new version...'
-& $uv tool install --force --refresh-package reforger-panel --python '>=3.12' {_ps_quote(SOURCE)} 2>&1 | ForEach-Object {{ "$_" }}
-"uv exit code: $LASTEXITCODE"
-$bin = ((& $uv tool dir --bin 2>$null) | Out-String).Trim()
-$exe = Join-Path $bin 'reforger-panel.exe'
-"Starting $exe"
-Start-Process $exe
-Stop-Transcript | Out-Null
-""", encoding="utf-8-sig")
+    body = (_UPDATER.replace("@UV@", _ps_quote(uv)).replace("@LOG@", _ps_quote(log))
+            .replace("@PIDS@", pids).replace("@SRC@", _ps_quote(SOURCE)).replace("@OLD@", _ps_quote(__version__)))
+    script.write_text(body, encoding="utf-8-sig")
     cmd = f'powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{script}"'
     launch = ("$si = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ShowWindow=[uint16]0};"
               "$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create "
