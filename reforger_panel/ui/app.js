@@ -99,7 +99,7 @@ async function call(name,...a){const r=await api(name,...a);if(!r.ok){if(r.needs
 const S={view:'overview',me:null,a2s:{},peak:0,live:[],hist:{},range:'24',qp:null,qpAt:0,phase:null,
  players:[],playersAt:0,sel:new Set(),pq:'',pF:'all',pTab:'online',bans:null,sessions:[],
  lines:[],conF:'all',conQ:'',follow:true,miniFollow:true,paused:false,cmdHist:[],hi:0,sugI:0,consoleFile:'',
- mods:null,saved:null,info:{},scenario:'',savedScenario:'',presets:[],modTab:'installed',mq:'',mf:{st:'all',needs:'',by:'',deep:false,sort:'order',rev:false},wq:'',ws:null,wsSort:'popularity',
+ mods:null,saved:null,info:{},scenario:'',savedScenario:'',presets:[],modTab:'installed',mq:'',mf:{st:'all',dep:'',needs:'',by:'',deep:false,sort:'order',rev:false},wq:'',ws:null,wsSort:'popularity',
  cfg:null,cfgVals:null,cfgMode:'form',json:null,
  fsPath:'',fsRows:null,fsOpen:null,fsText:'',
  team:null,tTab:'members',audit:null,aF:'all',aq:'',
@@ -404,12 +404,17 @@ function mStats(){const st=modStats();return `<div class="stat"><span>Turned on<
 const depIds=id=>(minfo(id).deps||[]).map(d=>d.id);
 function depClosure(id){const seen=new Set(),st=[...depIds(id)];while(st.length){const x=st.pop();if(seen.has(x))continue;seen.add(x);st.push(...depIds(x))}return seen}
 function modNames(){const n={};(S.mods||[]).forEach(m=>n[m.modId]=m.name);(S.mods||[]).forEach(m=>(minfo(m.modId).deps||[]).forEach(d=>{if(!n[d.id])n[d.id]=d.name}));return n}
-const MST=[['all','All'],['on','On'],['off','Off'],['changed','Not applied'],['pinned','Pinned'],['update','Update available'],['problem','Problems'],['scen','Adds scenarios'],['nodeps','Needs nothing'],['lib','Needed by others']];
+const MST=[['all','All','Every mod in the list'],['on','On','Turned on'],['off','Off','Turned off (kept by the panel, not in the config)'],['changed','Pending','Changed here but not applied yet'],
+ ['pinned','Pinned','Pinned to one version'],['latest','Latest','Not pinned: always downloads the newest version'],['update','Updates','Pinned, and a newer version exists'],
+ ['problem','Problems','Has a problem, like a missing or turned-off required mod'],['obsolete','Obsolete','Marked obsolete by its author'],['scen','Scenarios','Adds scenarios'],
+ ];
+const MSTD=[['','Any','Don\'t filter by dependencies'],['nodeps','Standalone','Needs no other mods'],['hasdeps','Needs mods','Needs at least one other mod'],['lib','Dependency','Other mods in the list need it'],['unused','Not a dependency','No other mod in the list needs it']];
 function modMatch(m,sv,iss,f=S.mf,qq=S.mq){const i=minfo(m.modId),id=m.modId,o=sv[id];
+ if(f.dep&&!modMatch(m,sv,iss,{st:f.dep},''))return false;
  if(f.needs&&!(f.deep?depClosure(id).has(f.needs):depIds(id).includes(f.needs)))return false;
  if(f.by&&!(f.deep?depClosure(f.by):new Set(depIds(f.by))).has(id))return false;
  switch(f.st){case'on':if(!m.on)return false;break;case'off':if(m.on)return false;break;
-  case'changed':if(o&&o.on===m.on&&(o.version||'')===(m.version||''))return false;break;case'pinned':if(!m.version)return false;break;
+  case'changed':if(o&&o.on===m.on&&(o.version||'')===(m.version||''))return false;break;case'pinned':if(!m.version)return false;break;case'latest':if(m.version)return false;break;case'obsolete':if(!i.obsolete)return false;break;case'hasdeps':if(!depIds(id).length)return false;break;case'unused':if(S.mods.some(x=>depIds(x.modId).includes(id)))return false;break;
   case'update':if(!(m.version&&i.version&&i.version!==m.version))return false;break;
   case'problem':if(!iss.some(x=>x.x.startsWith(m.name+' ')||x.v===id))return false;break;
   case'scen':if(!(i.scenarios||[]).length)return false;break;case'nodeps':if(depIds(id).length)return false;break;
@@ -427,17 +432,17 @@ function mSorted0(list){const k=S.mf.sort;if(k==='order')return list;const c=[..
  if(k==='name')c.sort((a,b)=>a.name.localeCompare(b.name));else if(k==='size')c.sort((a,b)=>(minfo(b.modId).size||0)-(minfo(a.modId).size||0));
  else if(k==='updated')c.sort((a,b)=>String(minfo(b.modId).updated||'').localeCompare(String(minfo(a.modId).updated||'')));
  else if(k==='deps')c.sort((a,b)=>users(b.modId)-users(a.modId));return c}
-function mFilterBar(shown,sv,iss,canDrag){const f=S.mf,names=modNames(),opts=sel=>`<option value="">Any mod</option>`+Object.entries(names).sort((a,b)=>a[1].localeCompare(b[1])).map(([id,n])=>`<option value="${id}" ${sel===id?'selected':''}>${esc(n)}</option>`).join('');
- const active=f.st!=='all'||f.needs||f.by||S.mq.trim()||f.sort!=='order'||f.rev;
+function mFilterBar(shown,sv,iss,canDrag){const f=S.mf,names=modNames(),opts=(sel,lab)=>`<option value="">${lab}: any mod</option>`+Object.entries(names).sort((a,b)=>a[1].localeCompare(b[1])).map(([id,n])=>`<option value="${id}" ${sel===id?'selected':''}>${lab}: ${esc(n)}</option>`).join('');
+ const active=f.st!=='all'||f.dep||f.needs||f.by||S.mq.trim()||f.sort!=='order'||f.rev;
  const DIRL={order:['Top loads first','Bottom first'],name:['A to Z','Z to A'],size:['Largest first','Smallest first'],updated:['Newest first','Oldest first'],deps:['Most needed first','Least needed first']}[f.sort],dl=DIRL[f.rev?1:0];
  const help=(canDrag?'Drag rows to change load order. Top loads first.':'Sorted view: set Sort to Load order (top first) to drag rows.')+' Turned-off mods are kept by the panel, not in the config. Search also understands needs:x, by:x, author:x, tag:x, is:on/off/pinned.';
  return `<div class="mfb"><div class="mfr"><label class="srch">${ic('search',15)}<input class="in" id="mq" data-in="mq" placeholder="Search mods, or needs:x  by:x  author:x" value="${esc(S.mq)}" aria-label="Search installed mods"></label>
-  <label class="mfl"><span>Needs</span><select class="in" data-ch="mfNeeds" aria-label="Show mods that need this mod">${opts(f.needs)}</select></label>
-  <label class="mfl"><span>Needed by</span><select class="in" data-ch="mfBy" aria-label="Show mods that this mod needs">${opts(f.by)}</select></label>
+  <label class="mfl mfc2"><select class="in" data-ch="mfNeeds" aria-label="Show mods that need this mod">${opts(f.needs,'Needs')}</select></label>
+  <label class="mfl mfc2"><select class="in" data-ch="mfBy" aria-label="Show mods that this mod needs">${opts(f.by,'Needed by')}</select></label>
   <label class="mfc" title="Also count mods needed through other mods"><input type="checkbox" data-ch="mfDeep" ${f.deep?'checked':''}>Indirect</label>
   <span class="mfg"><label class="mfl"><span>Sort</span><select class="in" data-ch="mfSort" aria-label="Sort">${[['order','Load order'],['name','Name'],['size','Size'],['updated','Recently updated'],['deps','Most needed']].map(([k,l])=>`<option value="${k}" ${f.sort===k?'selected':''}>${l}</option>`).join('')}</select></label><button class="btn sm ico sdir" data-a="mfDir" title="${dl} (click to reverse)" aria-label="Sort direction: ${dl}. Click to reverse">${ic(f.rev?'sortup':'sortdown',16)}</button></span>
   <span class="grow"></span><span class="dim sm nowrap">${shown} of ${S.mods.length}</span>${active?`<button class="btn sm gh" data-a="mfClear">${ic('x',14)}Clear</button>`:''}<span class="hint" tabindex="0" title="${esc(help)}" aria-label="${esc(help)}">${ic('info',16)}</span></div>
- <div class="seg mseg" role="group" aria-label="Show">${MST.map(([k,l])=>{const n=S.mods.filter(m=>modMatch(m,sv,iss,{st:k},'')).length;return k!=='all'&&!n&&f.st!==k?'':`<button class="${f.st===k?'on':''}" data-a="mfSt" data-v="${k}" aria-pressed="${f.st===k}">${l}<span class="n">${n}</span></button>`}).join('')}</div></div>`}
+ <div class="seg mseg" role="group" aria-label="Show">${MST.map(([k,l,tip])=>{const n=S.mods.filter(m=>modMatch(m,sv,iss,{st:k,dep:f.dep},'')).length;return k!=='all'&&!n&&f.st!==k?'':`<button class="${f.st===k?'on':''}" data-a="mfSt" data-v="${k}" aria-pressed="${f.st===k}" title="${esc(tip)}">${l}<span class="n">${n}</span></button>`}).join('')}</div><div class="row g8 mdrow"><span class="dim sm">Dependencies</span><div class="seg mseg" role="group" aria-label="Dependencies">${MSTD.map(([k,l,tip])=>{const n=S.mods.filter(m=>modMatch(m,sv,iss,{st:f.st,dep:k},'')).length;return k&&!n&&f.dep!==k?'':`<button class="${(f.dep||'')===k?'on':''}" data-a="mfDep" data-v="${k}" aria-pressed="${(f.dep||'')===k}" title="${esc(tip)}">${l}<span class="n">${n}</span></button>`}).join('')}</div></div></div>`}
 function mInst(){const iss=issues(),sv={};S.saved.forEach(m=>sv[m.modId]=m);const list=mSorted(S.mods.filter(m=>modMatch(m,sv,iss))),canDrag=S.mf.sort==='order'&&!S.mf.rev;
  const issShown=iss.length>3&&!S.issOpen?iss.slice(0,2):iss;
  return `${iss.length?`<div class="issues">${issShown.map(i=>`<div class="issue ${i.k}">${ic(i.k==='bad'?'alert':'info',18)}<span>${esc(i.x)}</span>${i.b?`<button class="btn sm" data-a="${i.a}" data-v="${esc(i.v)}">${i.b}</button>`:''}</div>`).join('')}${iss.length>3?`<div class="row g8 issmore"><button class="btn sm gh" data-a="issToggle">${ic(S.issOpen?'up':'down',14)}${S.issOpen?'Show fewer':'Show '+(iss.length-2)+' more problems'}</button>${iss.filter(i=>i.a==='addDep').length>1?`<button class="btn sm" data-a="addAllDeps">${ic('plus',14)}Add all ${iss.filter(i=>i.a==='addDep').length} missing mods</button>`:''}</div>`:''}</div>`:''}
@@ -446,7 +451,7 @@ function mInst(){const iss=issues(),sv={};S.saved.forEach(m=>sv[m.modId]=m);cons
   return `<div class="mrow ${m.on?'':'off'}" draggable="${canDrag}" data-mid="${m.modId}"><span class="grip" title="${canDrag?'Drag to reorder':'Sorted view: set Sort to Load order to drag'}" style="${canDrag?'':'opacity:.25'}">${ic('grip',16)}</span>
   <button class="sw" role="switch" aria-checked="${m.on}" aria-label="${esc(m.name)} on" data-a="modTog" data-v="${m.modId}"></button>
   ${thumb({...i,modId:m.modId})}
-  <div class="mcell"><button class="mname" data-a="openMod" data-v="${m.modId}"><b>${esc(m.name)}${ch?'<span class="chg" title="Changed, not applied yet"></span>':''}</b><span class="dim sm">${esc(i.author||'')}${i.size?' · '+size(i.size):''}</span></button>${(i.deps||[]).length?`<div class="mdeps sm dim" title="Needs ${esc(i.deps.map(d=>d.name).join(', '))}">needs ${i.deps.slice(0,3).map(d=>`<a href="#" data-a="mfByGo" data-v="${d.id}" title="Show every mod that needs ${esc(d.name)}">${esc(d.name)}</a>`).join(', ')}${i.deps.length>3?` <a href="#" data-a="openMod" data-v="${m.modId}">+${i.deps.length-3} more</a>`:''}</div>`:''}</div>
+  <div class="mcell"><button class="mname" data-a="openMod" data-v="${m.modId}"><b>${esc(m.name)}${ch?'<span class="chg" title="Changed, not applied yet"></span>':''}</b><span class="dim sm">${esc(i.author||'')}${i.size?' · '+size(i.size):''}</span></button>${(i.deps||[]).length?`<div class="mdeps sm dim" title="Needs ${esc(i.deps.map(d=>d.name).join(', '))}">needs ${i.deps.slice(0,3).map(d=>`<a href="#" data-a="mfByGo" data-v="${d.id}" title="Show every mod that needs ${esc(d.name)}">${esc(d.name)}</a>`).join(', ')}${i.deps.length>3?` <a href="#" data-a="openMod" data-v="${m.modId}">+${i.deps.length-3} more</a>`:''}</div>`:''}${(()=>{const u=S.mods.filter(x=>x.modId!==m.modId&&depIds(x.modId).includes(m.modId));return u.length?`<div class="mdeps sm dim" title="Needed by ${esc(u.map(x=>x.name).join(', '))}">needed by ${u.slice(0,3).map(x=>`<a href="#" data-a="mfNeedsOf" data-v="${x.modId}" title="Show every mod that ${esc(x.name)} needs">${esc(x.name)}</a>`).join(', ')}${u.length>3?` <a href="#" data-a="mfByGo" data-v="${m.modId}" title="Show all ${u.length} mods that need ${esc(m.name)}">+${u.length-3} more</a>`:''}</div>`:''})()}</div>
   <div class="mver">${m.version?`<span class="chip" title="Pinned to this version">${ic('pin',12)}${esc(m.version)}</span>`:`<span class="chip" title="Always downloads the newest version at restart">Latest${i.version?' · '+esc(i.version):''}</span>`}${newer?`<button class="chip rose" data-a="modUpd" data-v="${m.modId}">${ic('download',12)}${esc(i.version)}</button>`:''}</div>
   <div class="row g4"><button class="btn sm ico gh" data-a="wsOpen" data-v="${m.modId}" title="Open on the Workshop" aria-label="Open ${esc(m.name)} on the Workshop">${ic('ext',16)}</button><button class="btn sm ico gh" data-a="modMove" data-v="${m.modId}" data-d="-1" aria-label="Move ${esc(m.name)} up">${ic('up',16)}</button><button class="btn sm ico gh" data-a="modMove" data-v="${m.modId}" data-d="1" aria-label="Move ${esc(m.name)} down">${ic('down',16)}</button><button class="btn sm ico gh" data-a="modMenu" data-v="${m.modId}" aria-label="More for ${esc(m.name)}">${ic('more',16)}</button></div></div>`}).join('')||`<div class="empty">No mods match these filters. <button class="btn sm" data-a="mfClear">Clear filters</button></div>`}</div>`}
 const WS_SORTS=[['popularity','Most popular'],['newest','Newest'],['subscribers','Most subscribers'],['version_size','Smallest size']];
@@ -964,9 +969,9 @@ const A2={
  wsOpen:(t,e)=>{e&&e.stopPropagation();closePop();api('open_workshop',t.dataset.v).then(r=>{if(r.ok)toast('Opened in your browser',{k:'info'});else toast(r.error,{k:'bad'})})},
  issToggle:()=>{S.issOpen=!S.issOpen;refreshMods()},
  addAllDeps:async()=>{const l=issues().filter(i=>i.a==='addDep');for(const i of l){const[id,name]=i.v.split("|");await addMod(id,name)}toast(`Added ${l.length} mods to the draft`,{k:'ok'})},
- mfSt:t=>{S.mf.st=t.dataset.v;refreshMods()},mfDir:()=>{S.mf.rev=!S.mf.rev;document.activeElement?.blur?.();refreshMods();$('.sdir')?.focus()},mfClear:()=>{S.mf={st:'all',needs:'',by:'',deep:S.mf.deep,sort:'order',rev:false};S.mq='';refreshMods()},
+ mfSt:t=>{S.mf.st=t.dataset.v;refreshMods()},mfDep:t=>{S.mf.dep=t.dataset.v;refreshMods()},mfDir:()=>{S.mf.rev=!S.mf.rev;document.activeElement?.blur?.();refreshMods();$('.sdir')?.focus()},mfClear:()=>{S.mf={st:'all',dep:'',needs:'',by:'',deep:S.mf.deep,sort:'order',rev:false};S.mq='';refreshMods()},
  mfByGo:(t,e)=>{e&&e.preventDefault();S.mf.needs=t.dataset.v;S.mf.by='';refreshMods()},
- mfNeedsOf:t=>{closePop();S.mf={...S.mf,st:'all',needs:'',by:t.dataset.v};refreshMods()},mfUsersOf:t=>{closePop();S.mf={...S.mf,st:'all',by:'',needs:t.dataset.v};refreshMods()},
+ mfNeedsOf:(t,e)=>{e&&e.preventDefault();closePop();S.mf={...S.mf,st:'all',dep:'',needs:'',by:t.dataset.v};refreshMods()},mfUsersOf:t=>{closePop();S.mf={...S.mf,st:'all',dep:'',by:'',needs:t.dataset.v};refreshMods()},
  modFull:t=>modFull(t.dataset.v),modFullGo:t=>modFull(t.dataset.v),
  addModFull:async t=>{await addMod(t.dataset.v);if(S.full===t.dataset.v)modal(fullH(t.dataset.v),'mxl')},
  modOnFull:t=>{setMod(t.dataset.v,{on:true});modal(fullH(t.dataset.v),'mxl')},
@@ -1005,6 +1010,21 @@ const A2={
 };
 
 /* ================= events ================= */
+/* ---- tooltips: every title="" shows as a styled tip (the browser's own is plain and small) ---- */
+(()=>{let cur=null,timer=0;const tip=document.getElementById('tip');if(!tip)return;
+ const hide=()=>{clearTimeout(timer);if(cur){cur.removeAttribute('aria-describedby');cur=null}tip.hidden=true;tip.classList.remove('on')};
+ const place=el=>{const r=el.getBoundingClientRect(),W=innerWidth,H=innerHeight;tip.hidden=false;tip.style.left='0px';tip.style.top='0px';const t=tip.getBoundingClientRect();
+  let top=r.top-t.height-10,below=false;if(top<8){top=r.bottom+10;below=true}if(top+t.height>H-8)top=Math.max(8,H-t.height-8);
+  let left=r.left+r.width/2-t.width/2;left=Math.max(8,Math.min(left,W-t.width-8));
+  tip.style.left=left+'px';tip.style.top=top+'px';tip.classList.toggle('below',below);tip.style.setProperty('--ax',Math.max(14,Math.min(t.width-14,r.left+r.width/2-left))+'px');requestAnimationFrame(()=>tip.classList.add('on'))};
+ const show=(el,delay)=>{const t=el.getAttribute('title');if(t){el.dataset.tip=t;el.removeAttribute('title')}const text=el.dataset.tip;if(!text||el.closest('.monaco-editor'))return;
+  hide();cur=el;timer=setTimeout(()=>{if(cur!==el||!el.isConnected)return;tip.textContent=text;el.setAttribute('aria-describedby','tip');place(el)},delay)};
+ const target=e=>e.target.closest&&e.target.closest('[title],[data-tip]');
+ document.addEventListener('mouseover',e=>{const el=target(e);if(el&&el!==cur)show(el,350);else if(!el&&cur)hide()},true);
+ document.addEventListener('mouseout',e=>{if(cur&&(!e.relatedTarget||!cur.contains(e.relatedTarget)))hide()},true);
+ document.addEventListener('focusin',e=>{const el=target(e);if(el&&e.target.matches(':focus-visible'))show(el,150)});
+ document.addEventListener('focusout',hide);['mousedown','scroll','wheel','keydown'].forEach(ev=>document.addEventListener(ev,hide,true));
+ new MutationObserver(()=>{if(cur&&!cur.isConnected)hide()}).observe(document.body,{childList:true,subtree:true})})();
 document.addEventListener('click',e=>{if(S.popA&&!e.target.closest('#pop')&&!S.popA.contains(e.target))closePop();const t=e.target.closest('[data-a]');if(!t)return;const f=A2[t.dataset.a];if(!f)return;if(t.tagName==='TR'&&e.target.closest('button,input,a,label'))return;f(t,e)});
 const saveNote=debounce(async(id,text)=>{const r=await call('set_player_note',id,text);if(r.ok){const h=$('#pnoteh');if(h)h.textContent=r.shared?'Saved · shared with the team':'Saved on this PC';const p=S.players.find(x=>x.identity===id);if(p)p.note=text}},800);
 document.addEventListener('input',e=>{const t=e.target,k=t.dataset.in;if(!k)return;

@@ -268,3 +268,37 @@ html[data-density=compact] #updban{padding:12px clamp(12px,2vw,22px) 0}
 .feed li.click{cursor:pointer;border-radius:8px}
 .feed li.click:hover{background:color-mix(in srgb,var(--fg,#fff) 4%,transparent)}
 .btn.spinning svg{animation:spin 1s linear infinite}
+.mdrow{align-items:center;flex-wrap:wrap;margin-top:8px}
+
+/* Styled tooltips (replace the browser's plain ones) */
+#tip{position:fixed;z-index:9999;max-width:min(340px,calc(100vw - 16px));padding:9px 13px;border-radius:10px;
+ background:color-mix(in srgb,var(--s3) 92%,var(--ink) 4%);border:1px solid var(--ln2);color:var(--ink);
+ font:500 14px/1.45 var(--f);letter-spacing:.005em;white-space:pre-line;overflow-wrap:anywhere;pointer-events:none;
+ box-shadow:0 10px 30px #0008,0 2px 6px #0006;opacity:0;transform:translateY(3px);transition:opacity .12s ease,transform .12s ease}
+#tip.below{transform:translateY(-3px)}
+#tip.on{opacity:1;transform:none}
+#tip::after{content:"";position:absolute;left:var(--ax,50%);bottom:-6px;width:10px;height:10px;margin-left:-5px;background:inherit;
+ border:1px solid var(--ln2);border-top:0;border-left:0;transform:rotate(45deg)}
+#tip.below::after{bottom:auto;top:-6px;transform:rotate(225deg)}
+@media (prefers-reduced-motion:reduce){#tip{transition:none;transform:none}}
+/* tooltip: stronger contrast against the dark background */
+#tip{background:color-mix(in srgb,var(--s3) 80%,var(--ink) 9%);border-color:color-mix(in srgb,var(--rose) 55%,var(--ln2));
+ box-shadow:0 0 0 1px color-mix(in srgb,var(--rose) 18%,transparent),0 0 22px color-mix(in srgb,var(--rose) 30%,transparent),0 12px 30px #000a}
+#tip::after{border-color:color-mix(in srgb,var(--rose) 55%,var(--ln2))}
+/* tooltip: dark fill + bright text for the best readability; accent edge keeps it distinct */
+#tip{background:color-mix(in srgb,var(--bg2) 88%,var(--rose) 12%);color:color-mix(in srgb,var(--ink) 92%,#fff);
+ font-weight:500;font-size:14.5px;line-height:1.5;text-shadow:0 1px 0 #0006;
+ border-color:color-mix(in srgb,var(--rose) 70%,transparent)}
+#tip::after{border-color:color-mix(in srgb,var(--rose) 70%,transparent)}
+/* mods filter bar: fewer rows when narrow */
+.mfb{gap:6px}
+.mdrow{margin-top:2px;gap:6px 10px}
+.mdrel{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.mdrel .mfl select.in{max-width:170px}
+.mfb .mseg{margin-top:0}
+/* compact top row: labels live inside the Needs / Needed by dropdowns */
+.mfr .mfc2 select.in{width:150px;max-width:150px;min-width:0}
+.mfr .srch{flex:1 1 170px!important;min-width:150px}
+.mfr .mfc2 select.in[data-ch=mfNeeds]{width:148px;max-width:148px}
+.mfr .mfc2 select.in[data-ch=mfBy]{width:178px;max-width:178px}
+.mfr .srch{flex:1 1 150px!important;min-width:130px}
