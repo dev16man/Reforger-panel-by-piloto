@@ -105,3 +105,10 @@ html[data-density=compact] .ovg{gap:12px}
 html[data-density=compact] .att li{padding-top:7px;padding-bottom:7px}
 /* Overview: give Needs attention more room next to the chart */
 @media(min-width:1181px){.ovg:not(.ovb){grid-template-columns:minmax(0,3fr) minmax(340px,2fr)}}
+/* Server power buttons: green start, amber restart, red stop */
+.btn.pw{--c:var(--ok);background:var(--c);border-color:var(--c);color:#0b0b0e;font-weight:700;box-shadow:0 2px 14px color-mix(in srgb,var(--c) 40%,transparent)}
+.btn.pw:hover{background:color-mix(in srgb,var(--c) 85%,#fff);border-color:color-mix(in srgb,var(--c) 85%,#fff)}
+.btn.pw svg{stroke-width:2.4}
+.btn.pw-re{--c:var(--warn)}
+.btn.pw-stop{--c:color-mix(in srgb,var(--bad) 78%,#000);color:#fff}
+html[data-density=compact] .btn.pw{padding:0 16px;min-height:36px}
