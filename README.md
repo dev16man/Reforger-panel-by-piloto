@@ -8,7 +8,8 @@ stored on any other server.
 
 ## Install (one click)
 
-1. Download **[Install-Panelito.cmd](https://github.com/dev16man/Reforger-panel-by-piloto/releases/latest/download/Install-Panelito.cmd)** and double-click it.
+1. Open **[Install-Panelito.cmd](https://github.com/dev16man/Reforger-panel-by-piloto/blob/release/Install-Panelito.cmd)**,
+   click the **Download raw file** button (the arrow at the top right of the file), then double-click the downloaded file.
    If Windows says *"Windows protected your PC"*, click **More info**, then **Run anyway**.
 2. Wait about a minute. The installer sets everything up (no admin rights needed),
    adds a **Panelito** shortcut to your Desktop and Start menu, and starts the panel.
