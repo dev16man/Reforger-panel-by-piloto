@@ -150,7 +150,9 @@ class Files:
             day = (day - datetime.timedelta(days=1)).replace(day=1)
         return sorted(out, key=lambda e: e.get("t", ""), reverse=True)
 
-    def history(self):
+    def history(self, fresh=False):
+        if fresh:
+            self._hist_cache.clear()      # re-read every log file
         return self.run(self._history())
 
     # ------------------------------------------------------------------ browsing

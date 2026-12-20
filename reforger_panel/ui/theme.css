@@ -251,3 +251,20 @@ html[data-density=compact] #updban{padding:12px clamp(12px,2vw,22px) 0}
 .cmpt .cgap td{background:color-mix(in srgb,var(--acc,#7aa2ff) 8%,var(--s2));padding:3px 8px;border-top:1px solid var(--ln);border-bottom:1px solid var(--ln)}
 .cmpt .cgap .btn{font-family:inherit;font-size:12px}
 .cmpst{margin-right:8px}.cadd-t{color:#3fb950}.cdel-t{color:#f85149}
+
+/* Overview: Online now / Files open / Team activity share one height; content scrolls inside */
+.ovb>.card{display:flex;flex-direction:column;height:340px;min-height:0}
+.ovb>.card>#ovpl,.ovb>.card>#lockl,.ovb>.card>#feed{flex:1 1 auto;min-height:0;max-height:none;overflow:hidden auto;scrollbar-gutter:stable;padding-right:6px;margin-right:-6px}
+.feed li>div{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+
+/* Audit details */
+.adet{display:flex;flex-direction:column;gap:12px}
+.adet h3{margin:6px 0 0;font-size:14px}
+.adl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 18px;margin:0}
+.adl dt{color:var(--dim);font-size:13px}
+.adl dd{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
+.adet .achg{max-height:none}
+.aacts{margin-top:8px}.ae .acmp{margin-top:0}
+.feed li.click{cursor:pointer;border-radius:8px}
+.feed li.click:hover{background:color-mix(in srgb,var(--fg,#fff) 4%,transparent)}
+.btn.spinning svg{animation:spin 1s linear infinite}

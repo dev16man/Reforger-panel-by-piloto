@@ -15,7 +15,7 @@ import webview
 
 from . import __version__, net, settings, update, workshop
 from .tracker import Tracker
-from .files import Conflict, Files
+from .files import Conflict, Files, json_changes, text_changes
 from .qpanel import PERMISSIONS, NeedsPerson, QPanel, SubUsers
 
 UI = pathlib.Path(__file__).with_name("ui") / "index.html"
@@ -158,15 +158,17 @@ class Api:
         return _ok(rows=[dict(r, origin="qPanel") for r in self._qp.activity()])
 
     @action
-    def activity(self, include_qpanel=True):
+    def activity(self, include_qpanel=True, fresh=False):
         rows = [dict(r, origin="qPanel") for r in self._qp.activity()] if include_qpanel else []
         if self._role == "modder":
-            for e in self._files.history()[:300]:
+            hist = _link_old_saves(self._files.history(bool(fresh))[:300])
+            for e in hist:
                 rows.append({"time": e.get("t", ""), "action": e.get("action", ""),
                              "user": e.get("user", ""), "source": _describe(e), "origin": "panel",
                              "changes": e.get("changes") or [], "backup": e.get("backup") or "",
                              "backup_last": e.get("backup_last") or "",
-                             "file": e.get("file") or (settings.SERVER_CONFIG if e.get("backup") else "")})
+                             "file": e.get("file") or (settings.SERVER_CONFIG if e.get("backup") else ""),
+                             "fields": {k: v for k, v in e.items() if k not in _NOT_FIELDS}})
         return _ok(rows=rows)
 
     # ------------------------------------------------------------------ RCON
@@ -639,7 +641,14 @@ class Api:
             later = [n for n in names if n > last]
             after = (self._files.backup_text(path, later[0]) if later
                      else self._files.read_raw(path).decode("utf-8", "replace"))
-        return _ok(**_line_diff(before, after, path), exact=exact)
+        if path.lower().endswith(".json"):
+            try:
+                changes = json_changes(json.loads(before), json.loads(after))
+            except ValueError:
+                changes = text_changes(before, after)
+        else:
+            changes = text_changes(before, after)
+        return _ok(**_line_diff(before, after, path), exact=exact, changes=changes)
 
     @action
     def read_backup(self, path, name):
@@ -885,6 +894,37 @@ def _set(cfg: dict, path: str, value):
         cur.pop(parts[-1], None)
     else:
         cur[parts[-1]] = value
+
+
+_NOT_FIELDS = {"t", "user", "action", "changes", "backup", "backup_last", "bytes_before", "bytes_after"}
+_CFG_ACTIONS = {"mods", "config", "new-password", "add-person", "remove-person", "set-identity",
+                "remove-admin-id", "rotate-passwords"}
+
+
+def _link_old_saves(hist: list[dict]) -> list[dict]:
+    """Entries from before 0.4.12 logged a config change twice: a "save" of server_config.json (with the
+    backup) and the action itself (no backup). Give the action that backup and drop the extra save."""
+    def ts(e):
+        try:
+            return datetime.datetime.fromisoformat(e.get("t", "")).timestamp()
+        except ValueError:
+            return None
+    saves = [e for e in hist if e.get("action") == "save" and e.get("backup")
+             and str(e.get("file", "")).strip("/") == settings.SERVER_CONFIG.strip("/")]
+    used, out = set(), []
+    for e in hist:
+        if e.get("action") in _CFG_ACTIONS and not e.get("backup") and ts(e) is not None:
+            near = [s for s in saves if id(s) not in used and s.get("user", "").lower() == e.get("user", "").lower()
+                    and ts(s) is not None and -2 <= ts(e) - ts(s) <= 60]
+            if near:
+                near.sort(key=lambda s: ts(s))               # all saves of this action: first .. last
+                first = near[0]
+                group = [s for s in near if ts(s) - ts(first) <= 60]
+                used.update(id(s) for s in group)
+                e = dict(e, backup=group[0]["backup"], backup_last=group[-1]["backup"],
+                         changes=e.get("changes") or [c for s in group for c in s.get("changes") or []])
+        out.append(e)
+    return [e for e in out if id(e) not in used]
 
 
 def _line_diff(before: str, after: str, path: str) -> dict:
