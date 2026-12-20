@@ -17,12 +17,45 @@ def _ver(v: str) -> tuple:
     return tuple(int(x) for x in re.findall(r"\d+", v)[:3])
 
 
+_found_sha = ""   # the release commit the last check saw: the update installs exactly that
+
+
+def _release_sha() -> str:
+    """The commit the release branch is on right now, from git's own refs list: answered live
+    (no cache) and not counted against GitHub's 60-an-hour API limit."""
+    req = urllib.request.Request(f"https://github.com/{settings.GITHUB_REPO}.git/info/refs?service=git-upload-pack",
+                                 headers={"User-Agent": "git/2.40 (reforger-panel)"})
+    with urllib.request.urlopen(req, timeout=5) as r:
+        data = r.read(200_000).decode("ascii", "replace")
+    m = re.search(r"([0-9a-f]{40}) refs/heads/release\b", data)
+    return m.group(1) if m else ""
+
+
+def _version_in(text: str) -> str:
+    m = re.search(r'^version\s*=\s*"([^"]+)"', text, re.M)
+    return m.group(1) if m else ""
+
+
 def latest_version() -> str:
     """Version on the release branch, or '' if no repo is set / GitHub can't be reached.
 
-    GitHub's API first: raw.githubusercontent.com keeps serving the old file for a while after a push."""
+    First the release commit (live) and pyproject.toml at that exact commit (never stale); then
+    GitHub's API, then the raw branch file (both can lag a few minutes after a push)."""
+    global _found_sha
     if not settings.GITHUB_REPO:
         return ""
+    try:
+        sha = _release_sha()
+        if sha:
+            req = urllib.request.Request(f"https://raw.githubusercontent.com/{settings.GITHUB_REPO}/{sha}/pyproject.toml",
+                                         headers={"User-Agent": "reforger-panel"})
+            with urllib.request.urlopen(req, timeout=5) as r:
+                v = _version_in(r.read().decode("utf-8", "replace"))
+            if v:
+                _found_sha = sha
+                return v
+    except OSError:
+        pass
     tries = [
         urllib.request.Request(f"https://api.github.com/repos/{settings.GITHUB_REPO}/contents/pyproject.toml?ref=release",
                                headers={"Accept": "application/vnd.github.raw", "User-Agent": "reforger-panel"}),
@@ -32,12 +65,11 @@ def latest_version() -> str:
     for req in tries:
         try:
             with urllib.request.urlopen(req, timeout=5) as r:
-                text = r.read().decode("utf-8", "replace")
+                v = _version_in(r.read().decode("utf-8", "replace"))
         except OSError:
             continue
-        m = re.search(r'^version\s*=\s*"([^"]+)"', text, re.M)
-        if m:
-            return m.group(1)
+        if v:
+            return v
     return ""
 
 
@@ -152,7 +184,8 @@ def upgrade_and_restart() -> str:
     script = settings.LOCAL_DIR / "update.ps1"
     pids = ",".join(str(p) for p in {os.getpid(), os.getppid()})
     body = (_UPDATER.replace("@UV@", _ps_quote(uv)).replace("@LOG@", _ps_quote(log))
-            .replace("@PIDS@", pids).replace("@SRC@", _ps_quote(SOURCE)).replace("@OLD@", _ps_quote(__version__)))
+            .replace("@PIDS@", pids).replace("@SRC@", _ps_quote(
+                f"https://github.com/{settings.GITHUB_REPO}/archive/{_found_sha}.zip" if _found_sha else SOURCE)).replace("@OLD@", _ps_quote(__version__)))
     script.write_text(body, encoding="utf-8-sig")
     cmd = f'powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{script}"'
     launch = ("$si = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ShowWindow=[uint16]0};"
