@@ -387,6 +387,8 @@ class Api:
         names = {r.get("identity"): r.get("name") for r in reg.values() if r.get("identity")}
         vals = {p: _get(cfg, p) for p in CFG_FIELDS}
         # navmesh: the docs use a list (empty = no streaming for any navmesh); the form shows a switch
+        if vals["game.modsRequiredByDefault"] is None:
+            vals["game.modsRequiredByDefault"] = True   # game default
         vals["operating.disableNavmeshStreaming"] = isinstance(vals["operating.disableNavmeshStreaming"], list)
         admins = [{"id": i, "name": names.get(i) or self._tracker.name_of(i)} for i in vals["game.admins"] or []]
         return _ok(values=vals, admins=admins,
@@ -786,7 +788,7 @@ CFG_FIELDS = {
     "game.gameProperties.battlEye": bool, "operating.lobbyPlayerSynchronise": bool,
     "operating.playerSaveTime": int, "operating.aiLimit": int, "game.admins": list,
     # added from the Arma Reforger server config docs
-    "game.gameProperties.serverMinGrassDistance": int,
+    "game.gameProperties.serverMinGrassDistance": int, "game.modsRequiredByDefault": bool,
     "game.gameProperties.VONDisableUI": bool, "game.gameProperties.VONDisableDirectSpeechUI": bool,
     "game.gameProperties.VONCanTransmitCrossFaction": bool,
     "game.gameProperties.persistence.autoSaveInterval": int,
