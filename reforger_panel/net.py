@@ -56,6 +56,10 @@ class _Session:
                         self.sock.sendto(_pkt(b"\xff\x02" + data[8:9]), self.addr)
                     except OSError:
                         pass
+                    # Some answers (e.g. #players) arrive this way after an empty reply
+                    for r in self.replies.values():
+                        r["msgs"].append(data[9:])
+                        r["last_msg"] = time.time()
                 elif kind == b"\x01":                       # answer to one of our commands
                     seq, body = data[8], data[9:]
                     r = self.replies.get(seq)
@@ -91,13 +95,24 @@ class _Session:
         with self.cv:
             seq = self.seq
             self.seq = (self.seq + 1) % 256
-            r = self.replies[seq] = {"parts": {}, "expected": None, "done": False}
+            r = self.replies[seq] = {"parts": {}, "expected": None, "done": False, "msgs": [], "last_msg": 0.0}
             self._send(b"\xff\x01" + bytes([seq]) + command.encode())
             ok = self.cv.wait_for(lambda: r["done"], timeout)
+            if ok and command and not any(r["parts"].values()):
+                # empty reply = "received"; the real answer may follow as server messages
+                end = time.time() + 2.0
+                while time.time() < end:
+                    quiet = r["last_msg"] and time.time() - r["last_msg"] > 0.4
+                    if quiet:
+                        break
+                    self.cv.wait(0.1)
             del self.replies[seq]
         if not ok:
             raise RuntimeError("RCON: no answer (server down or restarting?)")
-        return b"".join(r["parts"][i] for i in sorted(r["parts"])).decode("utf-8", "replace")
+        text = b"".join(r["parts"][i] for i in sorted(r["parts"])).decode("utf-8", "replace")
+        if not text.strip() and r["msgs"]:
+            text = b"\n".join(r["msgs"]).decode("utf-8", "replace")
+        return text
 
     def close(self):
         self.alive = False
