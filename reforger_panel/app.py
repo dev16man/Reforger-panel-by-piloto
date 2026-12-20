@@ -3,6 +3,7 @@ import datetime
 import functools
 import json
 import pathlib
+import posixpath
 import re
 import secrets
 import os
@@ -162,7 +163,10 @@ class Api:
         if self._role == "modder":
             for e in self._files.history()[:300]:
                 rows.append({"time": e.get("t", ""), "action": e.get("action", ""),
-                             "user": e.get("user", ""), "source": _describe(e), "origin": "panel"})
+                             "user": e.get("user", ""), "source": _describe(e), "origin": "panel",
+                             "changes": e.get("changes") or [], "backup": e.get("backup") or "",
+                             "backup_last": e.get("backup_last") or "",
+                             "file": e.get("file") or (settings.SERVER_CONFIG if e.get("backup") else "")})
         return _ok(rows=rows)
 
     # ------------------------------------------------------------------ RCON
@@ -354,9 +358,12 @@ class Api:
             clean.append({"modId": mid, "name": str(m.get("name", ""))[:120],
                           "version": str(m.get("version") or "")[:30], "on": bool(m.get("on", True))})
 
+        before = {}
+
         def change(cfg):
             game = cfg.setdefault("game", {})
             old = {x.get("modId"): x for x in game.get("mods") or [] if isinstance(x, dict)}
+            before.update(on=[dict(x) for x in old.values()], scenario=game.get("scenarioId", ""))
             new = []
             for m in clean:
                 if not m["on"]:
@@ -371,17 +378,27 @@ class Api:
             game["mods"] = new
             if scenario:
                 game["scenarioId"] = str(scenario)
-        self._files.edit_server_config(change, note or "mods changed in the panel")
+        old_off = self._files.read_json(MODS_OFF, [])
+        info = {}
+        self._files.edit_server_config(change, note or "mods changed in the panel", info)
         self._files.write_json(MODS_OFF, [{k: m[k] for k in ("modId", "name", "version")} for m in clean if not m["on"]])
         on = sum(1 for m in clean if m["on"])
-        self._record("mods", on=on, off=len(clean) - on, scenario=bool(scenario), note=note)
+        changes = _mod_changes(before.get("on", []), old_off, clean)
+        if scenario and str(scenario) != before.get("scenario"):
+            changes.insert(0, {"k": "Scenario", "from": before.get("scenario") or "(none)", "to": str(scenario)})
+        self._record("mods", on=on, off=len(clean) - on, note=note, changes=changes, backup=info.get("backup", ""))
         return _ok(message=f"Saved: {on} mods on. They load at the next restart.")
 
     @action
     def save_presets(self, presets):
         self._need_sftp()
+        old = {p.get("name", ""): p for p in self._files.read_json(PRESETS, []) if isinstance(p, dict)}
         self._files.write_json(PRESETS, presets[:50])
-        self._record("presets", count=len(presets))
+        new = {p.get("name", ""): p for p in presets[:50] if isinstance(p, dict)}
+        changes = [{"k": f"Preset {n}", "from": "", "to": "(deleted)"} for n in old if n not in new]
+        changes += [{"k": f"Preset {n}", "from": "", "to": f"(new, {len(p.get('mods') or [])} mods)"} for n, p in new.items() if n not in old]
+        changes += [{"k": f"Preset {n}", "from": "", "to": "(updated)"} for n, p in new.items() if n in old and old[n] != p]
+        self._record("presets", count=len(presets), changes=changes)
         return _ok()
 
     # ------------------------------------------------------------------ v0.3: server config form
@@ -437,8 +454,9 @@ class Api:
                     _set(cfg, k, (cur if isinstance(cur, list) else []) if v else None)
                 else:
                     _set(cfg, k, v)
-        self._files.edit_server_config(change, note or "config: " + ", ".join(clean))
-        self._record("config", fields=", ".join(clean), note=note)
+        info = {}
+        self._files.edit_server_config(change, note or "config: " + ", ".join(clean), info)
+        self._record("config", note=note, changes=info.get("changes", []), backup=info.get("backup", ""))
         return _ok(message="Saved. Applies at the next restart.")
 
     @action
@@ -454,10 +472,11 @@ class Api:
 
         def change(cfg):
             _set(cfg, key, secrets.token_urlsafe(18))
-        self._files.edit_server_config(change, f"new {which} password")
+        acc = {}
+        self._cfg_edit(change, f"new {which} password", acc)
         if which == "rcon":
             self._qp.dash["rcon_password"] = ""
-        self._record("new-password", which=which)
+        self._record("new-password", which=which, **acc)
         return _ok(message="New password written. It applies at the next restart.")
 
     # ------------------------------------------------------------------ files (modders)
@@ -604,6 +623,24 @@ class Api:
         return _ok(rows=self._files.backups(path))
 
     @action
+    def audit_compare(self, path, backup, backup_last=""):
+        """The file before and after one logged action: its first backup, then the backup taken at the
+        next save after the action's last save (or the file now)."""
+        self._need_sftp()
+        name = posixpath.basename(str(backup))
+        last = posixpath.basename(str(backup_last)) or name
+        names = sorted(self._files.backups(path))
+        if name not in names:
+            return _err("That backup isn't there any more, so this change can't be shown.")
+        later = [n for n in names if n > last]
+        before = self._files.backup_text(path, name)
+        if later:
+            after, after_is = self._files.backup_text(path, later[0]), later[0]
+        else:
+            after, after_is = self._files.read_raw(path).decode("utf-8", "replace"), ""
+        return _ok(before=before, after=after, after_is=after_is)
+
+    @action
     def read_backup(self, path, name):
         return _ok(text=self._files.backup_text(path, name))
 
@@ -680,13 +717,14 @@ class Api:
         got = self._subs.details(uid)
         missing = sorted(set(PERMISSIONS[group]) - set(got["permissions"]))
         extra = sorted(set(got["permissions"]) - set(PERMISSIONS[group]))
+        acc = {"changes": [{"k": f"Team · {name}", "from": "(not on the team)", "to": group}]}
         if identity:
-            self._set_admin_id(identity, add=True, who=name)
+            self._set_admin_id(identity, add=True, who=name, acc=acc)
         reg = self._files.registry()
         reg[name.lower()] = {"name": name, "group": group, "identity": identity,
                              "added": datetime.date.today().isoformat(), "by": self._qp.dash.get("user")}
         self._files.save_registry(reg)
-        self._record("add-person", person=name, group=group, identity=bool(identity))
+        self._record("add-person", person=name, group=group, identity=bool(identity), **acc)
         warn = ""
         if missing or extra:
             warn = f"Check rights in qPanel: missing {missing or '-'}, extra {extra or '-'}."
@@ -703,11 +741,12 @@ class Api:
         reg = self._files.registry()
         entry = reg.pop(name.lower(), {})
         self._files.save_registry(reg)
+        acc = {"changes": [{"k": f"Team · {name}", "from": entry.get("group") or "(on the team)", "to": "(removed)"}]}
         if entry.get("identity"):
-            self._set_admin_id(entry["identity"], add=False, who=name)
+            self._set_admin_id(entry["identity"], add=False, who=name, acc=acc)
         if rotate:
-            self._rotate(f"removed {name}")
-        self._record("remove-person", person=name, passwords_changed=bool(rotate))
+            self._rotate(f"removed {name}", acc)
+        self._record("remove-person", person=name, passwords_changed=bool(rotate), **acc)
         return _ok(message=f"{name} removed: qPanel and SFTP access ended now."
                    + (" Restart the server to end their in-game admin and the old RCON password." if rotate
                       else " Passwords were NOT changed."))
@@ -717,9 +756,11 @@ class Api:
         self._owner()
         self._subs.set_group(uid, group)
         reg = self._files.registry()
-        reg.setdefault(name.lower(), {"name": name})["group"] = group
+        old = reg.setdefault(name.lower(), {"name": name}).get("group") or "(unknown)"
+        reg[name.lower()]["group"] = group
         self._files.save_registry(reg)
-        self._record("change-group", person=name, group=group)
+        self._record("change-group", person=name, group=group,
+                     changes=[{"k": f"Group · {name}", "from": old, "to": group}])
         return _ok(**self._subs.details(uid))
 
     @action
@@ -738,30 +779,41 @@ class Api:
         reg = self._files.registry()
         entry = reg.setdefault(name.lower(), {"name": name})
         old = entry.get("identity", "")
+        acc = {"changes": [{"k": f"Identity ID · {name}", "from": old or "(none)", "to": identity or "(none)"}]}
         if old and old != identity:
-            self._set_admin_id(old, add=False, who=name)
+            self._set_admin_id(old, add=False, who=name, acc=acc)
         if identity:
-            self._set_admin_id(identity, add=True, who=name)
+            self._set_admin_id(identity, add=True, who=name, acc=acc)
         entry["identity"] = identity
         self._files.save_registry(reg)
-        self._record("set-identity", person=name)
+        self._record("set-identity", person=name, **acc)
         return _ok(message="Saved. Applies at the next restart.")
 
     @action
     def owner_remove_admin_id(self, identity):
         self._owner()
-        self._set_admin_id(identity, add=False, who="(unlinked)")
-        self._record("remove-admin-id", identity=identity[:8] + "…")
+        acc = {}
+        self._set_admin_id(identity, add=False, who="(unlinked)", acc=acc)
+        self._record("remove-admin-id", identity=identity[:8] + "…", **acc)
         return _ok(message="Removed from the admins list. Applies at the next restart.")
 
     @action
     def owner_rotate(self):
         self._owner()
-        self._rotate("manual")
-        self._record("rotate-passwords")
+        acc = {}
+        self._rotate("manual", acc)
+        self._record("rotate-passwords", **acc)
         return _ok(message="New RCON and admin passwords written. They apply at the next restart.")
 
-    def _set_admin_id(self, identity, add, who):
+    def _cfg_edit(self, change, note, acc):
+        """Save server_config.json without its own log entry; collect changes into acc for the action's entry."""
+        info = {}
+        self._files.edit_server_config(change, note, info)
+        acc.setdefault("changes", []).extend(info.get("changes", []))
+        acc.setdefault("backup", info.get("backup", ""))
+        acc["backup_last"] = info.get("backup", "")
+
+    def _set_admin_id(self, identity, add, who, acc=None):
         def change(cfg):
             game = cfg.setdefault("game", {})
             ids = list(game.get("admins") or [])
@@ -772,13 +824,13 @@ class Api:
             if not add:
                 ids = [i for i in ids if i != identity]
             game["admins"] = ids
-        self._files.edit_server_config(change, f"{'add' if add else 'remove'} admin ID ({who})")
+        self._cfg_edit(change, f"{'add' if add else 'remove'} admin ID ({who})", {} if acc is None else acc)
 
-    def _rotate(self, why):
+    def _rotate(self, why, acc=None):
         def change(cfg):
             cfg.setdefault("game", {})["passwordAdmin"] = secrets.token_urlsafe(18)
             cfg.setdefault("rcon", {})["password"] = secrets.token_urlsafe(18)
-        self._files.edit_server_config(change, f"new RCON + admin passwords ({why})")
+        self._cfg_edit(change, f"new RCON + admin passwords ({why})", {} if acc is None else acc)
         self._qp.dash["rcon_password"] = ""   # re-read from qPanel on next use
 
 
@@ -834,8 +886,37 @@ def _set(cfg: dict, path: str, value):
         cur[parts[-1]] = value
 
 
+def _mod_changes(old_on: list, old_off: list, clean: list) -> list[dict]:
+    """Mods added, removed, turned on/off, re-pinned or re-ordered, for the audit log."""
+    on = {m.get("modId"): m for m in old_on}
+    off = {m.get("modId"): m for m in old_off if m.get("modId") not in on}
+    ver = lambda v: v or "latest"
+    out = []
+    for m in clean:
+        mid, name = m["modId"], m["name"] or m["modId"]
+        if m["on"] and mid in on:
+            if ver(on[mid].get("version")) != ver(m["version"]):
+                out.append({"k": f"Version · {name}", "from": ver(on[mid].get("version")), "to": ver(m["version"])})
+        elif m["on"]:
+            out.append({"k": name, "from": "(off)" if mid in off else "(not in the list)",
+                        "to": f"on · {ver(m['version'])}"})
+        elif mid in on:
+            out.append({"k": name, "from": "on", "to": "(off)"})
+        elif mid not in off:
+            out.append({"k": name, "from": "(not in the list)", "to": "(added, off)"})
+    ids = {m["modId"] for m in clean}
+    for mid, m in list(on.items()) + list(off.items()):
+        if mid not in ids:
+            out.append({"k": m.get("name") or mid, "from": "on" if mid in on else "(off)", "to": "(removed)"})
+    kept_old = [mid for mid in on if mid in ids and any(c["modId"] == mid and c["on"] for c in clean)]
+    kept_new = [c["modId"] for c in clean if c["on"] and c["modId"] in on]
+    if kept_old != kept_new:
+        out.append({"k": "Load order", "from": "", "to": "(changed)"})
+    return out
+
+
 def _describe(e: dict) -> str:
-    keys = [k for k in e if k not in ("t", "user", "action")]
+    keys = [k for k in e if k not in ("t", "user", "action", "changes", "backup", "backup_last", "bytes_before", "bytes_after")]
     return ", ".join(f"{k}: {e[k]}" for k in keys if e[k] not in ("", None))
 
 

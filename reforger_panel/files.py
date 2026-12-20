@@ -251,7 +251,8 @@ class Files:
                     "json_ok": _json_ok(path, text)}
         return self.run(go())
 
-    def save(self, path, text, fp, note="") -> dict:
+    def save(self, path, text, fp, note="", info=None) -> dict:
+        """info: a dict to receive {"changes", "backup"}; when given, the caller writes the log entry."""
         async def go():
             held = await self._lock_info(path)
             if not held or held.get("user", "").lower() != self._user.lower():
@@ -267,15 +268,29 @@ class Files:
             bdir = f"{P}/backups/{_file_id(path)}"
             s = await self._s()
             await s.makedirs(bdir, exist_ok=True)
-            await self._write_bytes(f"{bdir}/{stamp}-{self._user.lower()}", cur)
+            backup, n = f"{bdir}/{stamp}-{self._user.lower()}", 1
+            while await self._exists(backup):          # two saves in the same second keep both backups
+                n += 1
+                backup = f"{bdir}/{stamp}-{self._user.lower()}-{n}"
+            await self._write_bytes(backup, cur)
             tmp = path + ".panel-tmp"
             new = text.encode("utf-8")
             await self._write_bytes(tmp, new)
             await s.remove(path)          # Rebex has no atomic replace
             await s.rename(tmp, path)
             new_fp, _ = await self._stat_fp(path)
-            await self._log("save", file=path, note=note, bytes_before=len(cur), bytes_after=len(new),
-                            backup=f"{bdir}/{stamp}-{self._user.lower()}")
+            old_text = cur.decode("utf-8", "replace")
+            try:
+                changes = json_changes(json.loads(old_text), json.loads(text)) if path.lower().endswith(".json") else None
+            except ValueError:
+                changes = None
+            if changes is None:
+                changes = text_changes(old_text, text)
+            if info is not None:
+                info.update(changes=changes, backup=backup)
+            else:
+                await self._log("save", file=path, note=note, bytes_before=len(cur), bytes_after=len(new),
+                                backup=backup, changes=changes)
             return new_fp
         return self.run(go())
 
@@ -475,6 +490,88 @@ class Files:
         return self.run(go())
 
 
+SECRET_KEY = re.compile(r"pass(word)?|secret|token", re.I)
+MAX_CHANGES = 80
+
+
+def _shown(v, path) -> str:
+    """A value as the audit log shows it: secrets hidden, long values cut."""
+    if SECRET_KEY.search(path.rsplit(".", 1)[-1]):
+        return "(hidden)" if v not in (None, "") else "(empty)"
+    s = v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)
+    return s if len(s) <= 160 else s[:157] + "…"
+
+
+def _item_name(x) -> str:
+    return str(x.get("name") or x.get("modId") or x.get("id") or "") if isinstance(x, dict) else ""
+
+
+def json_changes(a, b, path="", out=None) -> list[dict]:
+    """What changed between two parsed JSON values: [{"k": path, "from": old, "to": new}, ...].
+    Lists of mods (or anything with a name/id) are compared by that name, plain lists by item."""
+    out = [] if out is None else out
+    if len(out) >= MAX_CHANGES or a == b:
+        return out
+    if isinstance(a, dict) and isinstance(b, dict):
+        for k in list(a) + [k for k in b if k not in a]:
+            p = f"{path}.{k}" if path else str(k)
+            if k not in b:
+                out.append({"k": p, "from": _shown(a[k], p), "to": "(removed)"})
+            elif k not in a:
+                out.append({"k": p, "from": "(not set)", "to": _shown(b[k], p)})
+            else:
+                json_changes(a[k], b[k], p, out)
+    elif isinstance(a, list) and isinstance(b, list):
+        if a and b and all(_item_name(x) for x in a + b):
+            ka = {(x.get("modId") or _item_name(x)): x for x in a}
+            kb = {(x.get("modId") or _item_name(x)): x for x in b}
+            for k, x in ka.items():
+                if k not in kb:
+                    out.append({"k": f"{path}[{_item_name(x)}]", "from": "(in the list)", "to": "(removed)"})
+            for k, x in kb.items():
+                if k not in ka:
+                    out.append({"k": f"{path}[{_item_name(x)}]", "from": "(not in the list)", "to": "(added)"})
+                else:
+                    json_changes(ka[k], x, f"{path}[{_item_name(x)}]", out)
+            same = [k for k in ka if k in kb]
+            if same != [k for k in kb if k in ka]:
+                out.append({"k": path, "from": "", "to": "(order changed)"})
+        elif all(not isinstance(x, (dict, list)) for x in a + b):
+            for x in a:
+                if x not in b:
+                    out.append({"k": path, "from": _shown(x, path), "to": "(removed)"})
+            for x in b:
+                if x not in a:
+                    out.append({"k": path, "from": "(added)", "to": _shown(x, path)})
+            if sorted(map(str, a)) == sorted(map(str, b)):
+                out.append({"k": path, "from": "", "to": "(order changed)"})
+        elif len(a) == len(b):
+            for i, (x, y) in enumerate(zip(a, b)):
+                json_changes(x, y, f"{path}[{i}]", out)
+        else:
+            out.append({"k": path, "from": f"({len(a)} items)", "to": f"({len(b)} items)"})
+    else:
+        out.append({"k": path or "(whole file)", "from": _shown(a, path), "to": _shown(b, path)})
+    return out[:MAX_CHANGES]
+
+
+def text_changes(old: str, new: str) -> list[dict]:
+    """Changed lines of a text file, for the audit log (lines with secrets are hidden)."""
+    import difflib
+    out = []
+    a, b = old.splitlines(), new.splitlines()
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if tag == "equal":
+            continue
+        hide = lambda ln: "(hidden)" if SECRET_KEY.search(ln) else (ln if len(ln) <= 160 else ln[:157] + "…")
+        out.append({"k": f"line {i1 + 1}" if i2 - i1 <= 1 else f"lines {i1 + 1}-{i2}",
+                    "from": "\n".join(hide(x) for x in a[i1:i2][:5]) + (" …" if i2 - i1 > 5 else ""),
+                    "to": "\n".join(hide(x) for x in b[j1:j2][:5]) + (" …" if j2 - j1 > 5 else "")})
+        if len(out) >= 30:
+            break
+    return out
+
+
 def _json_ok(path, text) -> bool:
     if not path.lower().endswith(".json"):
         return False
@@ -500,7 +597,7 @@ def _sat_players(self) -> dict:
     return {str(k): str(v) for k, v in players.items()} if isinstance(players, dict) else {}
 
 
-def _edit_server_config(self, change, note: str) -> dict:
+def _edit_server_config(self, change, note: str, info=None) -> dict:
     """Lock, read, change (a function on the parsed JSON), check, back up, save, unlock."""
     path = settings.SERVER_CONFIG
     opened = self.open(path)
@@ -510,7 +607,7 @@ def _edit_server_config(self, change, note: str) -> dict:
         cfg = json.loads(opened["text"])
         result = change(cfg)
         text = json.dumps(cfg, indent=4, ensure_ascii=False) + "\n"
-        self.save(path, text, opened["fp"], note)
+        self.save(path, text, opened["fp"], note, info)
         return result
     finally:
         self.release(path)
