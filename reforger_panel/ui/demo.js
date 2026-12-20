@@ -45,7 +45,7 @@ if (/[?&]demo\b/.test(location.search)) {
     renew_lock: () => ok({ held: true }), close_file: () => ok(), save_file: () => ok({ fp: { size: 40, mtime: Date.now() / 1e3, sha: 'y' } }),
     list_backups: () => ok({ rows: ['20261218-101500-DonPiloto'] }), read_backup: () => ok({ text: '{\n  "game": {\n    "name": "Old"\n  }\n}' }),
     activity: () => ok({ rows: [{ time: new Date().toISOString(), action: 'mods', user: 'Kestrel', source: '3 on', origin: 'panel' }, { time: '12/19/2026 08:01:00', action: 'Restart', user: 'DonPiloto', source: '', origin: 'qPanel' }] }),
-    update_check: () => ok({ current: '0.3.0', latest: '0.3.0', available: false }), update_now: () => ok({ message: 'ok' }), make_shortcut: () => ok({ message: 'Shortcut created.' }),
+    update_check: () => ok(/[?&]upd/.test(location.search) ? { current: '0.4.2', latest: '0.4.3', available: true } : { current: '0.4.3', latest: '0.4.3', available: false }), update_now: () => ok({ message: 'ok' }), make_shortcut: () => ok({ message: 'Shortcut created.' }),
     owner_overview: () => ok({ users: [{ id: '1', name: 'Kestrel', group: 'modder', identity: uuid(1), in_admins: true }, { id: '2', name: 'Lumi', group: 'admin', identity: '', in_admins: false }], admin_ids: [uuid(0), uuid(1)], other_admin_ids: [], groups: ['modder', 'admin'], rcon_in_sync: true }),
     owner_add: n => ok({ password: 'Demo-pass-123', message: n + ' added.', warning: '' }), owner_remove: n => ok({ message: 'Removed.' }),
     owner_set_group: () => ok(), owner_set_active: () => ok(), owner_set_identity: () => ok({ message: 'Saved.' }), owner_remove_admin_id: () => ok({ message: 'Removed.' }),

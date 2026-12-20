@@ -191,3 +191,6 @@ html.wmax .rz{display:none}
 #pbarw,#cbarw{position:sticky;bottom:16px;z-index:20}
 #pbarw:empty,#cbarw:empty{display:none}
 #pbarw .pbar,#cbarw .pbar{position:static;margin-top:14px}
+
+#updbtn{margin:0 4px 0 8px;gap:6px}
+#updbtn[hidden]{display:none}
