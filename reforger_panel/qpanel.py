@@ -148,6 +148,7 @@ class QPanel:
                         page, re.S)
         title = re.search(r"qPanel v5 - (.+?) Home", page)
         port = info.get("RConPort", "")
+        self.specs = _plan_specs(page)
         self.dash = {
             "user": (title.group(1).strip() if title else info.get("UserName", "")),
             "owner": info.get("Owner", ""),
@@ -177,7 +178,7 @@ class QPanel:
         # [serviceId, startTime, status, ?, cpu%, memoryBytes, memory%, ?, status]
         return {"status": d[2] if len(d) > 2 else "?", "started": d[1] if len(d) > 1 else "",
                 "cpu": d[4] if len(d) > 4 else "", "memory_bytes": d[5] if len(d) > 5 else "",
-                "memory_percent": d[6] if len(d) > 6 else ""}
+                "memory_percent": d[6] if len(d) > 6 else "", "specs": getattr(self, "specs", {})}
 
     def command(self, action: str) -> str:
         """start / stop / restart, exactly like the dashboard buttons."""
@@ -418,3 +419,51 @@ class SubUsers:
                        lambda fields, form: fields, DELETE)
         if any(u["id"] == str(uid) for u in self.list()):
             raise RuntimeError("qPanel still lists the user after delete.")
+
+
+def _plan_specs(page: str) -> dict:
+    """Plan limits the qPanel service page sets in its own script (first value wins)."""
+    def num(name):
+        m = re.search(rf"\b{name}\s*=\s*([0-9 *]+);", page)
+        if not m:
+            return None
+        v = 1
+        for part in m.group(1).split("*"):
+            if part.strip():
+                v *= int(part.strip())
+        return v
+    host = re.search(r"https://([a-z0-9.-]+\.qonzer\.net)/staticServerData\.json", page)
+    os_ = re.search(r'service_operatingSystem\s*=\s*"([^"]*)"', page)
+    return {"cpu_limit_pct": num("service_cpuLimit"), "core_limit": num("service_cpuCoreLimit"),
+            "host_cores": num("service_serverCpuCores"), "host_threads": num("service_serverCpuThreads"),
+            "mem_limit": num("service_MemLimit"), "os": os_.group(1) if os_ else "",
+            "host": host.group(1) if host else ""}
+
+
+_static_cache: dict = {}
+
+
+def host_stats(host: str) -> dict:
+    """Public spec/load files of the machine the server runs on (the qPanel page shows the same).
+    Only Qonzer hosts are contacted; the static part is cached."""
+    import urllib.request
+    if not re.fullmatch(r"[a-z0-9.-]+\.qonzer\.net", host or ""):
+        return {}
+
+    def get(name):
+        req = urllib.request.Request(f"https://{host}/{name}", headers={"User-Agent": "Panelito"})
+        with urllib.request.urlopen(req, timeout=6) as r:
+            return json.loads(r.read().decode("utf-8", "replace"))
+    out = {}
+    if host not in _static_cache:
+        st = get("staticServerData.json")
+        cpu, mem = st[0], st[1] if len(st) > 1 else []
+        _static_cache[host] = {
+            "cpu_model": " ".join(str(cpu.get("brand", "")).split() + str(cpu.get("shortName", "")).split()).replace("Ryzen9", "Ryzen 9").replace("Ryzen7", "Ryzen 7"),
+            "cpu_max_mhz": cpu.get("maxMhz"), "host_ram": sum(int(m.get("size") or 0) for m in mem),
+            "ram_type": (mem[0].get("type") if mem else "") or "", "ram_mhz": (mem[0].get("clockSpeed") if mem else None)}
+    out.update(_static_cache[host])
+    dy = get("dynamicServerData.json")
+    avg = (dy[0] or [{}])[0] if dy else {}
+    out.update({"host_load": avg.get("load"), "cpu_mhz": avg.get("avgHz"), "cpu_temp": avg.get("avgTmp")})
+    return out

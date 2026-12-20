@@ -151,7 +151,7 @@ function load(v){
 const LIVE={
  players:()=>online()?String(S.a2s.players):'—',pcount:()=>online()?`${S.a2s.players}/${S.a2s.max_players||'—'}`:'—',maxp:()=>String(S.a2s.max_players||'—'),peak:()=>String(S.peak),srvname:()=>S.a2s.name||(S.cfgVals&&S.cfgVals['game.name'])||'Arma Reforger server',
  sidesub:()=>S.phase?S.phase.label+'…':online()?`Online · ${S.a2s.players}/${S.a2s.max_players} players`:'Not answering',
- cpu:()=>S.qp&&S.qp.cpu!==''?Math.round(+S.qp.cpu)+'%':'—',ram:()=>S.qp&&S.qp.memory_percent!==''?Math.round(+S.qp.memory_percent)+'%':'—',
+ cpu:()=>{const p=cpuPlan();return p!=null?Math.round(p)+'%':S.qp&&S.qp.cpu!==''?Math.round(+S.qp.cpu)+'%':'—'},ram:()=>{const p=memPlan();return p!=null?Math.round(p)+'%':S.qp&&S.qp.memory_percent!==''?Math.round(+S.qp.memory_percent)+'%':'—'},cpusub:()=>{const c=cpuCores(),sp=qspec();if(c==null)return 'Server process';return `≈${c.toFixed(1)} of ${sp.core_limit} cores`+(S.cpuPk!=null?` · peak ${Math.round(S.cpuPk)}%`:'')},cpuhw:()=>{const h=S.host||{};return [(h.cpu_model||'').replace(/^(AMD|Intel)\s+/,''),ghz(h.cpu_mhz),h.cpu_temp!=null?h.cpu_temp+'°C':''].filter(Boolean).join(' · ')},ramsub:()=>{const q=S.qp,sp=qspec();if(!q||!q.memory_bytes)return '';return gb(+q.memory_bytes)+(sp.mem_limit?' of '+gb(sp.mem_limit):' in use')+(S.memPk?' · peak '+gb(S.memPk):'')},ramhw:()=>{const h=S.host||{};return [h.ram_type&&h.ram_mhz?h.ram_type+'-'+h.ram_mhz:h.ram_type,h.host_ram?'host '+gb(h.host_ram):''].filter(Boolean).join(' · ')},
  ramgb:()=>S.qp&&S.qp.memory_bytes?size(+S.qp.memory_bytes):'',qpAt:()=>S.qpAt?'live · '+Math.max(0,Math.round((Date.now()-S.qpAt)/1e3))+' s ago':'loading…',
  uptime:()=>{const t=S.qp&&Date.parse(S.qp.started);return online()&&t?dur((Date.now()-t)/1e3):'—'},
  alerts:()=>String(S.alerts.filter(a=>!S.dismissed.has(a.id)).length),
@@ -164,7 +164,7 @@ function paint(force){
  const al=$('[data-live=alerts]');if(al)al.hidden=al.textContent==='0';
  const sd=$('[data-live=sidedot]');if(sd)sd.innerHTML=`<span class="dot ${online()&&!S.phase?'pulse':''}" style="color:${S.phase?'var(--warn)':online()?'var(--ok)':'var(--bad)'};width:10px;height:10px"></span>`;
  const mbd=$('[data-live=modsbadge]');if(mbd){const n=S.mods?modDiff().length:0;mbd.hidden=!n;mbd.textContent=n}
- $$('[data-spark]').forEach(s=>{const v=S.live.map(p=>p[1]??0);s.innerHTML=v.length>1?spark(v):''});
+ $$('[data-spark]').forEach(s=>{const k=s.dataset.spark,v=k==='cpu'?S.cpuH:k==='mem'?S.memH:S.live.map(p=>p[1]??0);s.innerHTML=v&&v.length>1?spark(v):''});{const h=S.host||{},sp=qspec(),kc=$('.kcpu'),km=$('.kmem');if(kc)kc.title=[h.cpu_model,h.cpu_mhz?'Clock '+ghz(h.cpu_mhz)+(h.cpu_max_mhz?' (max '+ghz(h.cpu_max_mhz)+')':''):'',sp.host_cores?`Host ${sp.host_cores} cores / ${sp.host_threads} threads, load ${h.host_load!=null?Math.round(h.host_load)+'%':'?'}`:'',sp.core_limit?`This server may use ${sp.core_limit} cores`:'','Percent = share of the plan limit'].filter(Boolean).join('\n');if(km)km.title=[sp.mem_limit?'Plan limit '+gb(sp.mem_limit):'',h.host_ram?`Host ${gb(h.host_ram)} ${h.ram_type||''}${h.ram_mhz?'-'+h.ram_mhz:''}`:'',sp.os?'OS '+sp.os:'','Percent = share of the plan limit'].filter(Boolean).join('\n')}[['.kcpu',cpuPlan()],['.kmem',memPlan()]].forEach(([q,v])=>{const el=$(q);if(!el)return;const f=v==null?0:Math.min(100,Math.max(0,v));el.style.setProperty('--fill',f.toFixed(1)+'%');el.dataset.lvl=f>=90?'bad':f>=70?'warn':'ok'});
  $$('[data-status]').forEach(e=>e.innerHTML=pill());
  const hc=$('#herochips');if(hc){const h=(S.a2s.map?`<span class="chip">${ic('map',13)}${esc(S.a2s.map)}</span>`:'')+(S.a2s.version?`<span class="chip">Game ${esc(S.a2s.version)}</span>`:'');if(hc.dataset.k!==h){hc.dataset.k=h;hc.innerHTML=h}}
  const pw=$('#power');if(pw&&(force||pw.dataset.k!==powerKey())){pw.dataset.k=powerKey();pw.innerHTML=power()}
@@ -203,7 +203,14 @@ function power(){
   const cur=steps.findIndex(s=>!s[1]);return `<div class="pbox"><b>${esc(S.phase.label)} the server</b><div class="steps">${steps.map((s,i)=>`<div class="${s[1]?'done':i===cur?'cur':''}">${s[1]?ic('check',16):i===cur?ic('restart',16,'spin'):ic('clock',16)}${s[0]}</div>`).join('')}</div><div class="dim sm">Followed live through the public server status.</div></div>`}
  return online()?`<button class="btn lg pw pw-re" data-a="restartDlg">${ic('restart')}Restart</button><button class="btn lg pw pw-stop" data-a="stopDlg">${ic('stop')}Stop</button>`:`<button class="btn lg pw pw-go" data-a="startSrv">${ic('play')}Start</button><button class="btn lg pw pw-re" data-a="restartDlg">${ic('restart')}Restart</button><div class="pmeta mut">Not answering: it may be stopped, starting or stuck.</div>`}
 async function srvCmd(what){const r=await call('server_command',what);if(r.ok){S.phase={kind:what,t0:Date.now(),down:false,label:what==='stop'?'Stopping':what==='start'?'Starting':'Restarting'};paint(true);toast(r.message)}}
-async function qpStatus(quiet){if(S.busy.qp)return;S.busy.qp=1;const r=quiet?await api('qpanel_status'):await call('qpanel_status');S.busy.qp=0;if(r.ok){S.qp=r;S.qpAt=Date.now();paint()}else if(r.needs_person)showGate(r.error)}
+async function qpStatus(quiet){if(S.busy.qp)return;S.busy.qp=1;const r=quiet?await api('qpanel_status'):await call('qpanel_status');S.busy.qp=0;if(r.ok){S.qp=r;S.qpAt=Date.now();const c=cpuPlan(),m=memPlan();S.cpuH=S.cpuH||[];S.memH=S.memH||[];if(c!=null){S.cpuH.push(c);S.cpuPk=Math.max(S.cpuPk||0,c)}if(m!=null){S.memH.push(m);S.memPk=Math.max(S.memPk||0,+r.memory_bytes)}S.cpuH=S.cpuH.slice(-60);S.memH=S.memH.slice(-60);if(!S.hostAt||Date.now()-S.hostAt>15e3){S.hostAt=Date.now();api('host_stats').then(h=>{if(h&&h.ok){S.host=h;paint()}})}paint()}else if(r.needs_person)showGate(r.error)}
+/* qPanel's CPU and memory % are shares of the whole host machine; show them against this server's plan instead */
+const qspec=()=>(S.qp&&S.qp.specs)||{};
+const cpuCores=()=>{const q=S.qp,sp=qspec();return q&&q.cpu!==''&&q.cpu!=null&&sp.host_threads?(+q.cpu)*sp.host_threads/100:null};
+const cpuPlan=()=>{const c=cpuCores(),sp=qspec();return c!=null&&sp.core_limit?c/sp.core_limit*100:null};
+const memPlan=()=>{const q=S.qp,sp=qspec();return q&&q.memory_bytes&&sp.mem_limit?(+q.memory_bytes)/sp.mem_limit*100:null};
+const ghz=m=>m?(m/1000).toFixed(1)+' GHz':'';
+const gb=b=>{const g=b/1073741824;return (g>=10?Math.round(g):g.toFixed(1))+' GB'};
 async function pollQp(){if(!S.me||document.hidden)return;qpStatus(true)}
 
 /* live refresh of whatever page is open; drafts and typing are never overwritten */
@@ -229,7 +236,7 @@ async function pollView(){if(!S.me||document.hidden||S.busy.view)return;S.busy.v
 
 /* ================= OVERVIEW ================= */
 const TOPO=(()=>{let o='';const ring=(cx,cy,k0,k1,sx,ph)=>{for(let k=k0;k<=k1;k++){const r=k*19;let d='';for(let a=0;a<=72;a++){const t=a/72*Math.PI*2;const rr=r*(1+.16*Math.sin(3*t+k*.5+ph)+.07*Math.sin(7*t-k*.3));d+=(a?'L':'M')+(cx+Math.cos(t)*rr*sx).toFixed(1)+' '+(cy+Math.sin(t)*rr).toFixed(1)}o+=`<path d="${d}Z"/>`}};ring(470,150,1,12,1.45,0);ring(170,330,1,6,1.2,2);return o})();
-const kpi=(l,i,live,sub,unit='',sp=false,c='')=>`<div class="card kpi ${c}"><div class="kl">${ic(i,16)}${l}</div><div class="kv"><span data-live="${live}"></span>${unit}</div><div class="ks">${sub}</div>${sp?`<svg class="spark" data-spark="1" viewBox="0 0 120 42" preserveAspectRatio="none" aria-hidden="true"></svg>`:'<div style="height:18px"></div>'}</div>`;
+const kpi=(l,i,live,sub,unit='',sp=false,c='',x='')=>`<div class="card kpi ${c}"><div class="kl">${ic(i,16)}${l}</div><div class="kv"><span data-live="${live}"></span>${unit}</div><div class="ks">${sub}</div>${x?`<div class="ks kx">${x}</div>`:''}${sp?`<svg class="spark" data-spark="${sp===true?'players':sp}" viewBox="0 0 120 42" preserveAspectRatio="none" aria-hidden="true"></svg>`:'<div style="height:18px"></div>'}</div>`;
 function vOverview(){const al=S.alerts.filter(a=>!S.dismissed.has(a.id));return `
  <section class="hero" aria-label="Server status"><svg class="topo" viewBox="0 0 700 420" aria-hidden="true">${TOPO}</svg>
   <div class="hero-in"><div class="row wrap g8"><span data-status></span><span class="row wrap g8" id="herochips"></span></div>
@@ -239,8 +246,8 @@ function vOverview(){const al=S.alerts.filter(a=>!S.dismissed.has(a.id));return 
  <div class="kpis">
   ${kpi('Players','users','pcount',`Peak <span data-live="peak"></span> today`,'',true)}
   ${kpi('Uptime','clock','uptime','Since the last start','',false,'k2')}
-  ${kpi('CPU','cpu','cpu','Server process · <span data-live="qpAt"></span>')}
-  ${kpi('Memory','mem','ram','<span data-live="ramgb"></span> in use','',false,'k2')}
+  ${kpi('CPU','cpu','cpu','<span data-live="cpusub"></span>','','cpu','use kcpu','<span data-live="cpuhw"></span>')}
+  ${kpi('Memory','mem','ram','<span data-live="ramsub"></span>','','mem','k2 use kmem','<span data-live="ramhw"></span>')}
   ${kpi('Log problems','alert','cwarn',isMod()?'warnings · <span data-live="cerr"></span> errors since the panel opened':'Needs a Modder account')}
  </div>
  <div class="ovg"><section class="card chartc"><div class="row wrap g12 between"><div><h2>Players online</h2><div class="sub sm">Recorded by this panel while it's open</div></div>
@@ -957,7 +964,22 @@ async function connect(){$('#gatebtn').disabled=true;const r=await api('connect'
  S.me=r;$('#gate').hidden=true;api('hide_qpanel');topbar();side();
  timers.forEach(clearInterval);timers=[every(5000,pollDash),every(5000,pollPlayers),every(2000,pollConsole),every(10000,pollPresence),every(10000,pollQp),setInterval(pollView,15000)];
  const h=location.hash.slice(1);go(VIEWS[h]?h:S.view);if(isOwner())liveTeam();if(isMod())loadMods(true);api('update_check').then(u=>{if(u.ok){S.upd=u;buildAlerts()}})}
-function boot(){API=window.pywebview?window.pywebview.api:window.DEMO_API;if(!API){$('#main').innerHTML='<div class="card empty">Open this through the Panelito app.</div>';return}api('ui_prefs').then(r=>{if(!r||!r.ok)return;const d=document.documentElement;['theme','density'].forEach(k=>{const v=r.prefs[k];if(v&&d.dataset[k]!==v){d.dataset[k]=v;try{localStorage.setItem('rp.'+k,v)}catch(e){}if(k==='theme')monTheme()}})});topbar();side();if(/[?&]loggedout\b/.test(location.search)){$('#main').innerHTML='';showGate('Logged out. Log in to qPanel in the qPanel window with the account you want to use, then click Connect.');return}connect()}
+/* ================= CUSTOM TITLE BAR =================
+   The main window has no Windows frame, so Windows high contrast can't restyle it. Moving, resizing and
+   snapping still go through Windows itself (see winframe.py); we only tell it where the mouse grabbed. */
+function winInit(){const d=document.documentElement;d.classList.add('frameless');
+ $('.top').insertAdjacentHTML('beforeend',`<div class="wctl"><button data-w="min" aria-label="Minimise" title="Minimise"><svg viewBox="0 0 10 10"><path d="M0 5.5h10"/></svg></button><button data-w="max" aria-label="Maximise" title="Maximise"><svg class="i-max" viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9" rx="1"/></svg><svg class="i-res" viewBox="0 0 10 10"><path d="M2.5 2.5V1.3c0-.5.3-.8.8-.8h5.4c.5 0 .8.3.8.8v5.4c0 .5-.3.8-.8.8H7.5"/><rect x=".5" y="2.5" width="7" height="7" rx="1"/></svg></button><button data-w="close" class="wx" aria-label="Close" title="Close"><svg viewBox="0 0 10 10"><path d="M.5.5l9 9M9.5.5l-9 9"/></svg></button></div>`);
+ document.body.insertAdjacentHTML('beforeend',['t','b','l','r','tl','tr','bl','br'].map(k=>`<div class="rz rz-${k}" data-rz="${k}" aria-hidden="true"></div>`).join(''));
+ const setMax=r=>{if(r&&r.ok){d.classList.toggle('wmax',!!r.max);const b=$('[data-w=max]');if(b){b.title=b.ariaLabel=r.max?'Restore':'Maximise'}}};
+ const W=(...a)=>Promise.resolve(API.win?API.win(...a):null);
+ W('state').then(setMax);
+ const dragArea=t=>t.closest('.top,.brand')&&!t.closest('button,a,input,select,textarea,label,kbd,[data-a],[data-w],.chip');
+ let last=0;
+ document.addEventListener('mousedown',e=>{if(e.button!==0)return;const rz=e.target.closest('[data-rz]');if(rz){e.preventDefault();W('grab',rz.dataset.rz);return}
+  if(!dragArea(e.target))return;e.preventDefault();const now=Date.now();if(now-last<450){last=0;W('max').then(setMax);return}last=now;W('grab','drag')},true);
+ document.addEventListener('click',e=>{const b=e.target.closest('[data-w]');if(b)W(b.dataset.w).then(setMax)});
+ let rt;window.addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(()=>W('state').then(setMax),120)})}
+function boot(){API=window.pywebview?window.pywebview.api:window.DEMO_API;if(!API){$('#main').innerHTML='<div class="card empty">Open this through the Panelito app.</div>';return}if(window.pywebview||/[?&]frame/.test(location.search))winInit();api('ui_prefs').then(r=>{if(!r||!r.ok)return;const d=document.documentElement;['theme','density'].forEach(k=>{const v=r.prefs[k];if(v&&d.dataset[k]!==v){d.dataset[k]=v;try{localStorage.setItem('rp.'+k,v)}catch(e){}if(k==='theme')monTheme()}})});topbar();side();if(/[?&]loggedout\b/.test(location.search)){$('#main').innerHTML='';showGate('Logged out. Log in to qPanel in the qPanel window with the account you want to use, then click Connect.');return}connect()}
 addEventListener('hashchange',()=>{const v=location.hash.slice(1);if(S.me&&VIEWS[v]&&v!==S.view)go(v)});
 if(window.pywebview&&window.pywebview.api)boot();else if(window.DEMO_API)boot();else window.addEventListener('pywebviewready',boot);
 }

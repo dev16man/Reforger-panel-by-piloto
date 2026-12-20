@@ -136,3 +136,33 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;heigh
 input[type=range]:focus-visible{outline:none}input[type=range]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 3px color-mix(in srgb,var(--rose) 45%,transparent)}
 input[type=number]{-moz-appearance:textfield}
 input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+/* Custom title bar (the window has no Windows frame) */
+html.frameless .top{padding-top:0;padding-bottom:0;padding-right:0;min-height:46px;user-select:none}
+html.frameless .brand{user-select:none}
+.wctl{display:flex;align-self:stretch;margin-left:6px}
+.wctl button{width:46px;display:grid;place-items:center;background:transparent;border:0;color:var(--mut);cursor:default;transition:background .1s,color .1s}
+.wctl button:hover{background:color-mix(in srgb,var(--ink) 10%,transparent);color:var(--ink)}
+.wctl button:active{background:color-mix(in srgb,var(--ink) 16%,transparent)}
+.wctl button.wx:hover{background:#c42b1c;color:#fff}.wctl button.wx:active{background:#a52517;color:#fff}
+.wctl svg{width:10px;height:10px;fill:none;stroke:currentColor;stroke-width:1;shape-rendering:geometricPrecision}
+.wctl .i-res,html.wmax .wctl .i-max{display:none}html.wmax .wctl .i-res{display:block}
+.rz{position:fixed;z-index:9999}
+.rz-t{top:0;left:10px;right:10px;height:5px;cursor:n-resize}.rz-b{bottom:0;left:10px;right:10px;height:5px;cursor:s-resize}
+.rz-l{left:0;top:10px;bottom:10px;width:5px;cursor:w-resize}.rz-r{right:0;top:10px;bottom:10px;width:5px;cursor:e-resize}
+.rz-tl{top:0;left:0;width:10px;height:10px;cursor:nw-resize}.rz-tr{top:0;right:0;width:10px;height:10px;cursor:ne-resize}
+.rz-bl{bottom:0;left:0;width:10px;height:10px;cursor:sw-resize}.rz-br{bottom:0;right:0;width:10px;height:10px;cursor:se-resize}
+html.wmax .rz{display:none}
+/* Top bar: search is just an icon (opens the search box, or press Ctrl K) */
+.top .search,html[data-density=compact] .top .search{flex:none;width:36px;height:36px;padding:0;gap:0;justify-content:center;border-radius:9px}
+.top .search>span,.top .search kbd,.top .search svg~svg{display:none}
+.top .search svg{flex:none}
+/* breathing room around the account button and the window buttons */
+.top .me{margin-right:4px}
+.wctl{margin-left:12px;padding-left:10px;border-left:1px solid var(--ln)}
+/* CPU / Memory cards fill up like a usage bar (share of the plan); amber from 70%, red from 90% */
+.kpi.use{--lc:var(--ok);position:relative;isolation:isolate}
+.kpi.use[data-lvl=warn]{--lc:var(--warn)}.kpi.use[data-lvl=bad]{--lc:var(--bad)}
+.kpi.use::before{content:"";position:absolute;inset:0 auto 0 0;width:var(--fill,0%);z-index:-1;background:linear-gradient(90deg,color-mix(in srgb,var(--lc) 6%,transparent),color-mix(in srgb,var(--lc) 20%,transparent));border-right:2px solid color-mix(in srgb,var(--lc) 75%,transparent);transition:width .6s ease,background .3s}
+.kpi.use .kv{color:color-mix(in srgb,var(--lc) 55%,var(--ink))}
+.kpi.use .spark{color:var(--lc)}
+.kx{opacity:.85}

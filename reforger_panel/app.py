@@ -35,7 +35,7 @@ def _err(msg, **data):
     return {"ok": False, "error": str(msg), **data}
 
 
-QUIET = {"ui_prefs", "quick_status", "renew_lock", "console_tail", "locks", "dashboard", "players", "presence", "player_history",
+QUIET = {"win", "host_stats", "ui_prefs", "quick_status", "renew_lock", "console_tail", "locks", "dashboard", "players", "presence", "player_history",
          "qpanel_status", "activity", "mods_state", "config_form", "list_dir", "bans", "recent_sessions", "owner_overview"}
 
 
@@ -137,6 +137,12 @@ class Api:
     @action
     def qpanel_status(self):
         return _ok(**self._qp.status())
+
+    @action
+    def host_stats(self):
+        """Specs and live load of the machine the server runs on (public Qonzer files)."""
+        from .qpanel import host_stats
+        return _ok(**host_stats((getattr(self._qp, "specs", {}) or {}).get("host", "")))
 
     @action
     def server_command(self, what):
@@ -506,6 +512,18 @@ class Api:
         return _ok()
 
     @action
+    def win(self, what, where=None):
+        """Custom title bar: grab (move/resize), min, max, close, state."""
+        from . import winframe
+        if what == "grab":
+            return _ok(done=winframe.grab(self._win, str(where)))
+        if what == "state":
+            return _ok(max=winframe.is_max(self._win), frameless=True)
+        if what in ("min", "max", "close"):
+            return _ok(max=winframe.control(self._win, what))
+        return _err("Unknown window action.")
+
+    @action
     def open_link(self, url):
         """Opens a web link from a mod description in the normal web browser."""
         import webbrowser
@@ -783,7 +801,10 @@ def main():
                                    width=1100, height=800, x=120, y=80, js_api=api._qp.bridge)
     api._qp.attach(qp_win)
     api._win = webview.create_window(f"Panelito {__version__} · by Piloto", str(UI), js_api=api,
-                          width=1250, height=850, min_size=(900, 600), text_select=True)
+                          width=1250, height=850, min_size=(900, 600), text_select=True,
+                          frameless=True, easy_drag=False, shadow=True, background_color="#140d14")
+    from . import winframe
+    api._win.events.shown += lambda: winframe.setup(api._win)
     webview.start(private_mode=False, storage_path=str(settings.BROWSER_PROFILE), http_server=True)
 
 

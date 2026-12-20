@@ -15,7 +15,8 @@ if (/[?&]demo\b/.test(location.search)) {
     show_qpanel: () => ok(), hide_qpanel: () => ok(), logout: () => ok({ message: 'logged out' }),
     dashboard: () => { const n = 8 + Math.round(Math.random() * 2); return ok({ a2s: { name: 'Demo Reforger Server', map: 'Everon', players: n, max_players: 64, version: '1.6.0.89' }, peak: 14 }); },
     player_history: h => { const now = Date.now() / 1e3, pts = []; for (let t = now - h * 3600; t < now; t += 600) pts.push([t, Math.max(0, Math.round(20 + 15 * Math.sin(t / 9000)))]); return ok({ points: pts }); },
-    qpanel_status: () => ok({ status: 'Running', started: new Date(Date.now() - 5.2e6).toISOString(), cpu: String(20 + Math.round(Math.random() * 30)), memory_percent: String(40 + Math.round(Math.random() * 3)), memory_bytes: 6.1e9 }),
+    qpanel_status: () => ok({ status: 'Running', started: new Date(Date.now() - 5.2e6).toISOString(), cpu: (5 + Math.random() * 3).toFixed(2), memory_percent: '9.9', memory_bytes: 1.25e10 + Math.random() * 3e8, specs: { core_limit: 4, host_threads: 32, host_cores: 16, mem_limit: 17179869184, os: 'Linux', host: 'demo' } }),
+    host_stats: () => ok({ cpu_model: 'AMD Ryzen 9 9950X', cpu_max_mhz: 5898, cpu_mhz: 4630 + Math.round(Math.random() * 40), cpu_temp: 60, host_load: 6, host_ram: 137438953472, ram_type: 'DDR5', ram_mhz: 5600 }),
     server_command: w => ok({ message: w + ' sent to qPanel.' }),
     players: () => ok({ rows: players(), raw: '' }), kick: () => ok({ message: 'Kick sent.' }), ban: () => ok({ message: 'Ban sent.' }),
     bans: () => ok({ rows: [{ uid: uuid(40), name: 'Cheater01' }] }), unban: () => ok({ message: 'Unban sent.' }),
@@ -37,7 +38,7 @@ if (/[?&]demo\b/.test(location.search)) {
       text: /\.json$/.test(p) ? '{\n  "game": {\n    "name": "Demo Reforger Server",\n    "maxPlayers": 64,\n    "visible": true,\n    "mods": [\n      { "modId": "591AF5BDA9F7CE8B", "name": "Conflict Extended" }\n    ]\n  },\n  "a2s": { "address": "0.0.0.0", "port": 2001 }\n}\n'
         : /\.log$/.test(p) ? '21:16:12.001  ENGINE       : Game started\n21:16:13.120  NETWORK   (W): Slow frame 120 ms\n21:16:14.500  SCRIPT    (E): Null pointer in SCR_Foo.c line 12\n21:17:02.000  BATTLEYE     : Player #3 Piloto connected\n'
         : /\.cfg$/.test(p) ? '[server]\nRConPort = 19989\nRConPassword = hidden\n; comment\n' : /\.conf$/.test(p) ? 'SCR_WeatherConfig {\n  m_fRain 0.4\n  m_sName "Storm"\n}\n' : 'Plain notes\nline two\n' }),
-    open_workshop: () => ok(), ui_prefs: () => ok({ prefs: {} }), open_link: () => ok(),
+    open_workshop: () => ok(), ui_prefs: () => ok({ prefs: {} }), open_link: () => ok(), win: (w) => ok({ max: false }),
     trash_list: () => ok({ rows: [{ name: '20261219-221500-kestrel__74.63.225.58_2000__profile__profile__old.json', stamp: '20261219-221500', user: 'kestrel', size: 420, path: '74.63.225.58_2000/profile/profile/old.json' }, { name: '20261218-101000-panelowner__74.63.225.58_2000__notes.txt', stamp: '20261218-101000', user: 'panelowner', size: 120, path: '74.63.225.58_2000/notes.txt' }] }),
     trash_restore: (n, r) => ok(/notes/.test(n) && !r ? { exists: true, path: '74.63.225.58_2000/notes.txt' } : { exists: false, path: /notes/.test(n) ? '74.63.225.58_2000/notes.txt' : '74.63.225.58_2000/profile/profile/old.json' }),
     file_new: (f, n) => ok({ path: f + '/' + n }), file_rename: (p, n) => ok({ path: p }), file_delete: () => ok({ kept: 'panel/trash/x' }), file_upload: () => ok({ paths: [] }), file_download: () => ok({ saved: 'C:\\Users\\you\\Downloads\\file' }),
