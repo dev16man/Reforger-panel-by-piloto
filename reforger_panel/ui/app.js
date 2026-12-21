@@ -119,8 +119,12 @@ function side(){
   <div class="note" id="vnote"></div></div>`;
  paintPresence();
 }
-function paintPresence(){const el=$('#pres');if(!el)return;const me=S.me?[{user:S.me.user,page:'you'}]:[];const list=me.concat(S.presence);
- el.innerHTML=list.map(p=>`<div class="pres">${av(p.user,26)}${esc(p.user)}<span class="dim sm">· ${esc(lockOf(p.user)||p.page)}</span><span class="st" style="background:var(--ok)"></span></div>`).join('')||'<div class="dim sm" style="padding:0 8px">Only you.</div>';
+function paintPresence(){const el=$('#pres');if(!el)return;const me=S.me?[{user:S.me.user,page:'you',v:S.me.version}]:[];const list=me.concat(S.presence);
+ const vk=v=>String(v||'').split('.').map(n=>+n||0),older=(a,b)=>{const x=vk(a),y=vk(b);for(let k=0;k<3;k++){if((x[k]||0)!==(y[k]||0))return (x[k]||0)<(y[k]||0)}return false};
+ const newest=[S.upd&&S.upd.latest,...list.map(p=>p.v)].filter(Boolean).reduce((a,b)=>older(a,b)?b:a,'');
+ el.innerHTML=list.map(p=>{const old=!p.v||(newest&&older(p.v,newest));const vt=p.v?`v${p.v}`:'old version';
+  const tip=!p.v?`${p.user} is on a Panelito version from before 0.4.19`:old?`${p.user} is on Panelito ${p.v}; ${newest} is out`:`${p.user} is on Panelito ${p.v} (up to date)`;
+  return `<div class="pres">${av(p.user,26)}<span class="pn"><span class="pu">${esc(p.user)}<span class="dim sm"> · ${esc(lockOf(p.user)||p.page)}</span></span><span class="pv ${old?'old':''}" title="${esc(tip)}">${old?ic('alert',11):''}${esc(vt)}</span></span><span class="st" style="background:var(--ok)"></span></div>`}).join('')||'<div class="dim sm" style="padding:0 8px">Only you.</div>';
  const vn=$('#vnote');if(vn&&S.me)vn.textContent=`v${S.me.version} · ${S.me.role==='modder'?'Modder':'Admin'}${S.me.is_owner?' · owner':''}`}
 const lockOf=u=>{const l=S.locks.find(x=>(x.user||'').toLowerCase()===(u||'').toLowerCase());return l?'editing '+l.file.split('/').pop():''};
 function topbar(){

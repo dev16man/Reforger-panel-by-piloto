@@ -16,7 +16,7 @@ import time
 
 import asyncssh
 
-from . import settings
+from . import __version__, settings
 
 P = settings.PANEL_DIR
 MAX_EDIT_BYTES = 5_000_000
@@ -672,7 +672,7 @@ def _presence(self, page: str) -> list[dict]:
         s = await self._s()
         d = f"{P}/presence"
         await s.makedirs(d, exist_ok=True)
-        me = {"user": self._user, "page": page, "t": _now()}
+        me = {"user": self._user, "page": page, "t": _now(), "v": __version__}
         await self._write_bytes(f"{d}/{self._user.lower()}.json", json.dumps(me).encode())
         out = []
         for e in await s.readdir(d):

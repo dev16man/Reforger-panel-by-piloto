@@ -330,3 +330,10 @@ html[data-density=compact] #updban{padding:12px clamp(12px,2vw,22px) 0}
 /* full-view popup: centred with even margins (other popups keep their top offset) */
 .ov:has(>.mdl.mxl){padding:2vh 16px;align-items:center}
 .mdl.mxl{height:96vh;max-height:96vh}
+
+/* Team here now: version under each name */
+.pres{align-items:center;padding-top:2px;padding-bottom:2px}
+.pres .pn{display:flex;flex-direction:column;min-width:0;line-height:1.25}
+.pres .pu{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pres .pv{display:inline-flex;align-items:center;gap:3px;align-self:flex-start;font:500 11px/1.3 var(--m);color:var(--dim);margin-top:1px}
+.pres .pv.old{color:var(--warn)}

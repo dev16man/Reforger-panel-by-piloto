@@ -21,7 +21,7 @@ if (/[?&]demo\b/.test(location.search)) {
     players: () => ok({ rows: players(), raw: '' }), kick: () => ok({ message: 'Kick sent.' }), ban: () => ok({ message: 'Ban sent.' }),
     bans: () => ok({ rows: [{ uid: uuid(40), name: 'Cheater01' }] }), unban: () => ok({ message: 'Unban sent.' }),
     recent_sessions: () => ok({ rows: [{ name: 'Leaver', identity: uuid(50), start: Date.now() / 1e3 - 4000, seconds: 3000 }] }),
-    set_player_note: () => ok({ shared: true }), presence: () => ok({ rows: [{ user: 'Kestrel', page: 'mods' }] }),
+    set_player_note: () => ok({ shared: true }), presence: () => ok({ rows: [{ user: 'Kestrel', page: 'mods', v: '0.4.18' }, { user: 'Georgios', page: 'console' }] }),
     locks: () => ok({ rows: [{ user: 'Kestrel', file: '74.63.225.58_2000/profile/profile/WCS/config.json', since: Date.now() / 1e3 - 300 }] }),
     console_tail: () => ok({ file: 'logs_2026-12-19/console.log', reset: !live.length && (live = [1]), text: `${new Date().toTimeString().slice(0, 8)}.123  SCRIPT       : demo line\n${new Date().toTimeString().slice(0, 8)}.124  NETWORK   (W): slow tick\n` }),
     rcon_command: c => ok({ output: 'demo answer to ' + c }),
