@@ -560,8 +560,8 @@ function cfgForm(){const plats=cv('platforms')||[];return `<div class="cfgg">
  </section>
  <section class="card sec"><h2>${ic('map',18)}Scenario & view</h2>
   <div class="fld ${cg('scenario')}" data-k="scenario"><label for="cf-scenario">Scenario<span class="cd"></span></label><select class="in" id="cf-scenario" data-ch="cfs" data-k="scenario">${scenOptions().map(s=>`<option value="${esc(s[0])}" ${cv('scenario')===s[0]?'selected':''}>${esc(s[1])} — ${esc(s[2])}</option>`).join('')}</select><div class="help">${S.mods?'Scenarios from turned-on mods. Base-game scenarios need their ID pasted in the JSON view.':'Loading the mods\' scenarios…'}</div></div>
-  ${fR('viewDist','View distance',500,10000,250,'How far players can see. Higher costs server performance.')}
-  ${fR('netDist','Network view distance',500,5000,250,'How far other players and vehicles are sent to each player.')}
+  ${fR('viewDist','View distance',500,10000,250,'The furthest view distance players may set in their own game (terrain, buildings, trees). It costs the players\' own FPS, not the server. Default 1600 m.')}
+  ${fR('netDist','Network view distance',500,5000,250,'How far other players, vehicles and objects are sent to each player. This is what costs server CPU and bandwidth. Things beyond it are not shown, even inside the view distance. Default 1500 m.')}
   ${fR('grass','Minimum grass distance',0,150,10,'Grass every player must draw at least this far, so nobody can turn grass off to spot people. 0 lets players choose; otherwise 50 to 150 m.')}
  </section>
  <section class="card sec"><h2>${ic('key',18)}Access</h2>
