@@ -11,7 +11,7 @@ import re
 import threading
 from urllib.parse import quote, urlencode
 
-from . import settings
+from . import settings, winframe
 
 QP = settings.QP
 SID = settings.SERVICE_ID
@@ -83,8 +83,7 @@ class QPanel:
         # Never hide or minimize WebView2: hidden turns black, minimized freezes the page.
         self._win.restore()
         self._win.move(120, 80)
-        self._win.on_top = True
-        self._win.on_top = False
+        winframe.in_taskbar(self._win, True)   # and in front
 
     def logout(self):
         """Forget the qPanel login in the panel's browser and show the login page for the next person."""
@@ -96,6 +95,7 @@ class QPanel:
     def hide(self):
         self._win.restore()
         self._win.move(-20000, -20000)
+        winframe.in_taskbar(self._win, False)   # off-screen, so don't list it either
 
     def title(self) -> str:
         try:
@@ -132,6 +132,12 @@ class QPanel:
         if res.get("status") == 0:
             raise RuntimeError(res.get("text") or "request failed")
         return res
+
+    def lost(self):
+        """The browser stopped: end the requests that were waiting for it instead of letting them time out."""
+        for token in list(self.bridge._events):
+            self.bridge.deliver(token, json.dumps({"status": 0, "text": "The qPanel window stopped before it answered. "
+                                                   "Check whether it worked before you try again."}))
 
     # ------------------------------------------------------------------ dashboard
     def read_dashboard(self) -> dict:

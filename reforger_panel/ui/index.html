@@ -6,7 +6,7 @@
 <title>Panelito</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&family=Source+Serif+4:wght@400;600&family=Saira+Stencil+One&family=Special+Elite&family=VT323&family=Inter+Tight:wght@300;500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <script>document.write('<link rel="stylesheet" href="style.css?v='+(location.search.match(/[?&]v=(\w+)/)||['',Date.now()])[1]+'">')</script>
 <style>
 .gate{position:fixed;inset:0;z-index:100;display:grid;place-items:center;background:radial-gradient(80% 90% at 80% 0%,color-mix(in srgb,var(--rose) 22%,var(--bg)),transparent 60%),var(--bg);padding:16px}
@@ -131,6 +131,7 @@ button.ftab{padding-right:14px}.ftab .lk{color:var(--warn)}
 .bname{display:flex;flex-direction:column;line-height:1.15;min-width:0}.bname b{white-space:nowrap;font-size:16px;letter-spacing:-.01em}.bname small{font-size:11.5px;color:var(--dim);font-weight:500;letter-spacing:.01em}
 </style>
 <script>document.write('<link rel="stylesheet" href="theme.css?v='+(location.search.match(/[?&]v=(\w+)/)||['',Date.now()])[1]+'">')</script>
+<script>document.write('<link rel="stylesheet" href="mil.css?v='+(location.search.match(/[?&]v=(\w+)/)||['',Date.now()])[1]+'">')</script>
 <script>(function(){try{var d=document.documentElement;d.dataset.theme=localStorage.getItem('rp.theme')||'midnight';d.dataset.density=localStorage.getItem('rp.density')||'compact'}catch(e){}})()</script>
 </head>
 <body>
@@ -138,6 +139,7 @@ button.ftab{padding-right:14px}.ftab .lk{color:var(--warn)}
   <aside id="side" aria-label="Main menu"></aside>
   <div class="scrim" data-a="closeSide"></div>
   <div class="mainwrap">
+    <div class="scene" aria-hidden="true"><i><b></b></i></div>
     <header class="top">
       <button class="btn ico gh hamb" data-a="openSide" aria-label="Open menu"></button>
       <button class="search" data-a="palette" aria-label="Search or run a command" title="Search or run a command (Ctrl K)"><span>Search players, mods, pages or run a command…</span><kbd>Ctrl K</kbd></button>

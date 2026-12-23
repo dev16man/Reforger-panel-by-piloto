@@ -11,7 +11,7 @@ html[data-theme=violet]{color-scheme:dark;--bg:#120f1f;--bg2:#0e0b19;--bg3:#0b09
 html[data-theme=oled]{color-scheme:dark;--bg:#000;--bg2:#050505;--bg3:#000;--s1:#0c0c0d;--s2:#141416;--s3:#1d1d20;--ln:#222226;--ln2:#323238;--row:#18181b;--ink:#f4f4f5;--mut:#a9a9b0;--dim:#74747c;--rose:#ff8fa3;--rose2:#ffb8c4;--dusk:#9c9cab;--ok:#79e2c0;--warn:#ffc46b;--bad:#ff6b81;--info:#9cc8ff;--onrose:#2a0d16}
 html[data-theme=light]{color-scheme:light;--bg:#f6f3f8;--bg2:#eee9f2;--bg3:#fbfafc;--s1:#ffffff;--s2:#f3eef6;--s3:#e8e0ee;--ln:#e3dbe8;--ln2:#cfc3d8;--row:#eee7f2;--ink:#1f1426;--mut:#5f4f69;--dim:#8a7b93;--rose:#d6456a;--rose2:#b8304f;--dusk:#7a6596;--ok:#16936b;--warn:#b7791f;--bad:#d43a52;--info:#2f6fd6;--onrose:#ffffff}
 html[data-theme=paper]{color-scheme:light;--bg:#f4f5f7;--bg2:#eceef1;--bg3:#fafbfc;--s1:#ffffff;--s2:#f2f4f6;--s3:#e5e8ec;--ln:#e0e3e8;--ln2:#c9ced6;--row:#eceff2;--ink:#16191d;--mut:#4f5661;--dim:#808794;--rose:#2f6fd6;--rose2:#1f55b0;--dusk:#6b7484;--ok:#16936b;--warn:#b7791f;--bad:#d43a52;--info:#2f6fd6;--onrose:#ffffff}
-html{--rosew:color-mix(in srgb,var(--rose) 14%,transparent);--duskw:color-mix(in srgb,var(--dusk) 19%,transparent);--okw:color-mix(in srgb,var(--ok) 11%,transparent);--warnw:color-mix(in srgb,var(--warn) 11%,transparent);--badw:color-mix(in srgb,var(--bad) 13%,transparent)}
+:root{--rosew:color-mix(in srgb,var(--rose) 14%,transparent);--duskw:color-mix(in srgb,var(--dusk) 19%,transparent);--okw:color-mix(in srgb,var(--ok) 11%,transparent);--warnw:color-mix(in srgb,var(--warn) 11%,transparent);--badw:color-mix(in srgb,var(--bad) 13%,transparent)}
 html[data-theme=light] .hero,html[data-theme=paper] .hero{background:radial-gradient(90% 140% at 100% 0%,color-mix(in srgb,var(--rose) 16%,var(--s1)) 0%,transparent 62%),linear-gradient(140deg,var(--s1),var(--s2))}
 html[data-theme=light] .ov,html[data-theme=paper] .ov,html[data-theme=light] .dscrim,html[data-theme=paper] .dscrim{background:#1a1a2a66}
 html[data-theme=light] .artd .bgimg,html[data-theme=paper] .artd .bgimg{opacity:.3}
@@ -337,3 +337,7 @@ html[data-density=compact] #updban{padding:12px clamp(12px,2vw,22px) 0}
 .pres .pu{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pres .pv{display:inline-flex;align-items:center;gap:3px;align-self:flex-start;font:500 11px/1.3 var(--m);color:var(--dim);margin-top:1px}
 .pres .pv.old{color:var(--warn)}
+
+.brand img{width:36px;height:36px;object-fit:contain;margin:-3px}
+.mdl.look{width:min(860px,100%)}.look .seg{align-self:flex-start}
+.thg.arts{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}.arts .thp{height:92px;display:block;background:var(--pic) center/cover}

@@ -71,6 +71,8 @@ try {
     $out = & $uv tool install --force --refresh-package reforger-panel --python '>=3.12' $Source 2>&1 | ForEach-Object { "$_" }
     $code = $LASTEXITCODE
     $toolBin = ((& $uv tool dir --bin 2>$null) | Out-String).Trim()
+    $toolDir = ((& $uv tool dir 2>$null) | Out-String).Trim()
+    $ico = Join-Path $toolDir 'reforger-panel\Lib\site-packages\reforger_panel\panelito.ico'
     & $uv tool update-shell 2>&1 | Out-Null   # lets 'reforger-panel' work in new terminals
     $ErrorActionPreference = 'Stop'
     if ($code -ne 0) { $out | Select-Object -Last 15 | ForEach-Object { Write-Host "  $_" }; throw 'Installing the panel failed (see the lines above).' }
@@ -87,6 +89,7 @@ try {
         $lnk = $shell.CreateShortcut((Join-Path $dir 'Panelito.lnk'))
         $lnk.TargetPath = $exe
         $lnk.Description = 'Panelito by Piloto'
+        if ($ico -and (Test-Path $ico)) { $lnk.IconLocation = "$ico,0" }
         $lnk.Save()
     }
     Done 'Desktop and Start menu: Panelito'

@@ -200,13 +200,33 @@ def upgrade_and_restart() -> str:
     return f"Updating in the background; log: {log}"
 
 
+ICON = pathlib.Path(__file__).with_name("panelito.ico")
+
+
+def refresh_shortcut_icon() -> None:
+    """Give Panelito shortcuts made by older versions the current icon. Runs once per icon; never adds a shortcut."""
+    if "site-packages" not in ICON.parts:
+        return      # running from a source folder: a shortcut must not depend on that
+    mark = settings.LOCAL_DIR / "shortcut-icon.txt"
+    want = f"{ICON}|{ICON.stat().st_size}"
+    if mark.exists() and mark.read_text("utf-8") == want:
+        return
+    ps = ("$sh=New-Object -ComObject WScript.Shell;"
+          "foreach($d in @([Environment]::GetFolderPath('Desktop'),[Environment]::GetFolderPath('Programs'))){"
+          "$p=Join-Path $d 'Panelito.lnk';if(Test-Path -LiteralPath $p){"
+          "$s=$sh.CreateShortcut($p);$s.IconLocation=$env:ICO+',0';$s.Save()}}")
+    subprocess.run(["powershell", "-NoProfile", "-Command", ps], check=True, env=dict(os.environ, ICO=str(ICON)),
+                   capture_output=True, timeout=60, creationflags=_NOWIN)
+    mark.write_text(want, "utf-8")
+
+
 def make_shortcut() -> str:
     """Desktop + Start menu shortcuts that start the panel without a console window."""
     exe = shutil.which("reforger-panel") or sys.argv[0]
     ps = ("$sh=New-Object -ComObject WScript.Shell;"
           "foreach($d in @([Environment]::GetFolderPath('Desktop'),[Environment]::GetFolderPath('Programs'))){"
           "$s=$sh.CreateShortcut((Join-Path $d 'Panelito.lnk'));$s.TargetPath=$env:EXE;"
-          "$s.Description='Panelito by Piloto';$s.Save()};[Environment]::GetFolderPath('Desktop')")
-    res = subprocess.run(["powershell", "-NoProfile", "-Command", ps], check=True, env=dict(os.environ, EXE=str(exe)),
+          "$s.Description='Panelito by Piloto';$s.IconLocation=$env:ICO+',0';$s.Save()};[Environment]::GetFolderPath('Desktop')")
+    res = subprocess.run(["powershell", "-NoProfile", "-Command", ps], check=True, env=dict(os.environ, EXE=str(exe), ICO=str(ICON)),
                          capture_output=True, text=True, creationflags=_NOWIN)
     return str(pathlib.Path(res.stdout.strip() or ".") / "Panelito.lnk")

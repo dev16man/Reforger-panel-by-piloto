@@ -112,7 +112,7 @@ const online=()=>!!(S.a2s&&S.a2s.name);
 const NAV=[['Server',[['overview','Overview','grid'],['console','Console','terminal',isMod],['players','Players','users'],['mods','Mods','package',isMod],['config','Server config','sliders',isMod],['files','Files','folder',isMod]]],['Team',[['team','Members & roles','shield',isOwner],['audit','Audit log','history']]]];
 const navItems=()=>NAV.flatMap(([,it])=>it).filter(x=>!x[3]||x[3]());
 function side(){
- $('#side').innerHTML=`<div class="brand"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2l12 7v14l-12 7-12-7V9z" fill="#ff8fa3"/><path d="M16 9v14M9 16h14" stroke="#1a0f1f" stroke-width="2.6" stroke-linecap="round"/><circle cx="16" cy="16" r="4.2" fill="none" stroke="#1a0f1f" stroke-width="2.4"/></svg><span class="bname"><b>Panelito</b><small>by Piloto</small></span></div>
+ $('#side').innerHTML=`<div class="brand"><img src="logo.png" alt=""><span class="bname"><b>Panelito</b><small>by Piloto</small></span></div>
  <div class="srv"><span data-live="sidedot"></span><span class="grow"><span class="nm" data-live="srvname"></span><span class="dim sm" data-live="sidesub"></span></span></div>
  ${NAV.map(([g,items])=>{const vis=items.filter(x=>!x[3]||x[3]());return vis.length?`<div class="grp">${g}</div>${vis.map(([v,l,i])=>`<button class="nav ${S.view===v?'on':''}" data-a="go" data-v="${v}">${ic(i)}<span>${l}</span>${v==='players'?'<span class="bd" data-live="players"></span>':v==='mods'?'<span class="bd hot" data-live="modsbadge" hidden></span>':''}</button>`).join('')}`:''}).join('')}
  <div class="sidefoot"><div class="grp" style="padding-top:0">Team here now</div><div id="pres"></div>
@@ -133,7 +133,7 @@ function topbar(){
  const m=S.me||{user:'…'};$('#mebtn').innerHTML=av(m.user,28)+`<div><b>${esc(m.user)}</b><span>${m.is_owner?'Owner':m.role==='modder'?'Modder':m.role?'Admin':''}</span></div>`;
 }
 function go(v){if(!VIEWS[v]||!navItems().find(x=>x[0]===v))v='overview';if(S.view==='files'&&v!=='files')saveVS();
- S.view=v;$('#app').classList.remove('open');closePop();closeDrawer();render();try{history.replaceState(null,'','#'+v)}catch(e){}window.scrollTo(0,0);load(v)}
+ S.view=v;document.documentElement.dataset.view=v;$('#app').classList.remove('open');closePop();closeDrawer();render();try{history.replaceState(null,'','#'+v)}catch(e){}window.scrollTo(0,0);load(v)}
 function keep(fn){const a=document.activeElement;if(a&&a.tagName==='SELECT'&&$('#main').contains(a))return false;const id=a&&a.id,st=a&&a.selectionStart,en=a&&a.selectionEnd,y=scrollY;fn();if(id){const n=document.getElementById(id);if(n&&n!==document.activeElement){n.focus();try{n.setSelectionRange(st,en)}catch(e){}}}scrollTo(0,y);return true}
 function render(){$('#main').innerHTML=VIEWS[S.view]();{const mc=$('#minicon');if(mc){S.miniFollow=true;mc.scrollTop=mc.scrollHeight}}$$('.nav').forEach(b=>b.classList.toggle('on',b.dataset.v===S.view));after();paint(true)}
 function after(){
@@ -169,7 +169,8 @@ function paint(force){
  const al=$('[data-live=alerts]');if(al)al.hidden=al.textContent==='0';
  const sd=$('[data-live=sidedot]');if(sd)sd.innerHTML=`<span class="dot ${online()&&!S.phase?'pulse':''}" style="color:${S.phase?'var(--warn)':online()?'var(--ok)':'var(--bad)'};width:10px;height:10px"></span>`;
  const mbd=$('[data-live=modsbadge]');if(mbd){const n=S.mods?modDiff().length:0;mbd.hidden=!n;mbd.textContent=n}
- $$('[data-spark]').forEach(s=>{const k=s.dataset.spark,v=k==='cpu'?S.cpuH:k==='mem'?S.memH:S.live.map(p=>p[1]??0);s.innerHTML=v&&v.length>1?spark(v):''});{const h=S.host||{},sp=qspec(),kc=$('.kcpu'),km=$('.kmem');if(kc)kc.title=[h.cpu_model,h.cpu_mhz?'Clock '+ghz(h.cpu_mhz)+(h.cpu_max_mhz?' (max '+ghz(h.cpu_max_mhz)+')':''):'',sp.host_cores?`Host ${sp.host_cores} cores / ${sp.host_threads} threads, load ${h.host_load!=null?Math.round(h.host_load)+'%':'?'}`:'',sp.core_limit?`This server may use ${sp.core_limit} cores`:'','Percent = share of the plan limit'].filter(Boolean).join('\n');if(km)km.title=[sp.mem_limit?'Plan limit '+gb(sp.mem_limit):'',h.host_ram?`Host ${gb(h.host_ram)} ${h.ram_type||''}${h.ram_mhz?'-'+h.ram_mhz:''}`:'',sp.os?'OS '+sp.os:'','Percent = share of the plan limit'].filter(Boolean).join('\n')}[['.kcpu',cpuPlan()],['.kmem',memPlan()]].forEach(([q,v])=>{const el=$(q);if(!el)return;const f=v==null?0:Math.min(100,Math.max(0,v));el.style.setProperty('--fill',f.toFixed(1)+'%');el.dataset.lvl=f>=90?'bad':f>=70?'warn':'ok'});
+ $$('[data-spark]').forEach(s=>{const k=s.dataset.spark,v=k==='cpu'?S.cpuH:k==='mem'?S.memH:S.live.map(p=>p[1]??0);s.innerHTML=v&&v.length>1?spark(v):''});{const h=S.host||{},sp=qspec(),kc=$('.kcpu'),km=$('.kmem');if(kc)kc.title=[h.cpu_model,h.cpu_mhz?'Clock '+ghz(h.cpu_mhz)+(h.cpu_max_mhz?' (max '+ghz(h.cpu_max_mhz)+')':''):'',sp.host_cores?`Host ${sp.host_cores} cores / ${sp.host_threads} threads, load ${h.host_load!=null?Math.round(h.host_load)+'%':'?'}`:'',sp.core_limit?`This server may use ${sp.core_limit} cores`:'','Percent = share of the plan limit'].filter(Boolean).join('\n');if(km)km.title=[sp.mem_limit?'Plan limit '+gb(sp.mem_limit):'',h.host_ram?`Host ${gb(h.host_ram)} ${h.ram_type||''}${h.ram_mhz?'-'+h.ram_mhz:''}`:'',sp.os?'OS '+sp.os:'','Percent = share of the plan limit'].filter(Boolean).join('\n')}[['.kcpu',cpuPlan()],['.kmem',memPlan()]].forEach(([q,v])=>{const el=$(q);if(!el)return;const f=v==null?0:Math.min(100,Math.max(0,v));el.style.setProperty('--fill',f.toFixed(1)+'%');el.style.setProperty('--v',f.toFixed(1));el.dataset.lvl=f>=90?'bad':f>=70?'warn':'ok'});
+ {const kp=$('.k-pcount'),kw=$('.k-cwarn');if(kp)kp.style.setProperty('--v',online()&&+S.a2s.max_players?Math.min(100,100*S.a2s.players/S.a2s.max_players).toFixed(1):0);if(kw)kw.dataset.lit=/^[1-9]/.test(LIVE.cwarn())?1:0;document.documentElement.dataset.srv=online()?'on':'off'}
  $$('[data-status]').forEach(e=>e.innerHTML=pill());
  const hc=$('#herochips');if(hc){const h=(S.a2s.map?`<span class="chip">${ic('map',13)}${esc(S.a2s.map)}</span>`:'')+(S.a2s.version?`<span class="chip">Game ${esc(S.a2s.version)}</span>`:'');if(hc.dataset.k!==h){hc.dataset.k=h;hc.innerHTML=h}}
  const pw=$('#power');if(pw&&(force||pw.dataset.k!==powerKey())){pw.dataset.k=powerKey();pw.innerHTML=power()}
@@ -241,7 +242,7 @@ async function pollView(){if(!S.me||document.hidden||S.busy.view)return;S.busy.v
 
 /* ================= OVERVIEW ================= */
 const TOPO=(()=>{let o='';const ring=(cx,cy,k0,k1,sx,ph)=>{for(let k=k0;k<=k1;k++){const r=k*19;let d='';for(let a=0;a<=72;a++){const t=a/72*Math.PI*2;const rr=r*(1+.16*Math.sin(3*t+k*.5+ph)+.07*Math.sin(7*t-k*.3));d+=(a?'L':'M')+(cx+Math.cos(t)*rr*sx).toFixed(1)+' '+(cy+Math.sin(t)*rr).toFixed(1)}o+=`<path d="${d}Z"/>`}};ring(470,150,1,12,1.45,0);ring(170,330,1,6,1.2,2);return o})();
-const kpi=(l,i,live,sub,unit='',sp=false,c='',x='')=>`<div class="card kpi ${c}"><div class="kl">${ic(i,16)}${l}</div><div class="kv"><span data-live="${live}"></span>${unit}</div><div class="ks">${sub}</div>${x?`<div class="ks kx">${x}</div>`:''}${sp?`<svg class="spark" data-spark="${sp===true?'players':sp}" viewBox="0 0 120 42" preserveAspectRatio="none" aria-hidden="true"></svg>`:'<div style="height:18px"></div>'}</div>`;
+const kpi=(l,i,live,sub,unit='',sp=false,c='',x='')=>`<div class="card kpi k-${live} ${c}"><div class="kl">${ic(i,16)}${l}</div><i class="gauge" aria-hidden="true"></i><div class="kv"><span data-live="${live}"></span>${unit}</div><div class="ks">${sub}</div>${x?`<div class="ks kx">${x}</div>`:''}${sp?`<svg class="spark" data-spark="${sp===true?'players':sp}" viewBox="0 0 120 42" preserveAspectRatio="none" aria-hidden="true"></svg>`:'<div style="height:18px"></div>'}</div>`;
 function vOverview(){const al=S.alerts.filter(a=>!S.dismissed.has(a.id));return `
  <section class="hero" aria-label="Server status"><svg class="topo" viewBox="0 0 700 420" aria-hidden="true">${TOPO}</svg>
   <div class="hero-in"><div class="row wrap g8"><span data-status></span><span class="row wrap g8" id="herochips"></span></div>
@@ -284,8 +285,16 @@ function drawChart(){const sv=$('#pchart');if(!sv)return;const d=series(),n=d.le
  let g='';for(let v=0;v<=mx;v+=st){const yy=y(v).toFixed(1);g+=`<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" class="gl"/><text x="${L-8}" y="${+yy+4}" text-anchor="end" class="ax">${v}</text>`}
  const tk=W<520?3:5;for(let k=0;k<tk;k++){const i=Math.round(k*(n-1)/(tk-1));g+=`<text x="${x(i).toFixed(1)}" y="${H-8}" text-anchor="${k===0?'start':k===tk-1?'end':'middle'}" class="ax">${tl(d[i].t)}</text>`}
  let mk='',lx=-99;d.forEach((p,i)=>{if(p.gap&&(i===0||!d[i-1].gap)&&x(i)-lx>60){lx=x(i);mk+=`<line x1="${x(i).toFixed(1)}" x2="${x(i).toFixed(1)}" y1="${T}" y2="${H-B}" class="mk bad"/><text x="${(x(i)+5).toFixed(1)}" y="${T-6}" class="mkt bad">Down ${hm(p.t)}</text>`}});
- const pts=d.map((p,i)=>`${x(i).toFixed(1)},${y(p.v).toFixed(1)}`).join(' ');
- sv.innerHTML=`<defs><linearGradient id="pgr" x1="0" x2="0" y1="0" y2="1"><stop offset="0" style="stop-color:var(--rose);stop-opacity:.32"/><stop offset="1" style="stop-color:var(--rose);stop-opacity:0"/></linearGradient></defs>${g}${mk}<polygon points="${x(0)},${H-B} ${pts} ${x(n-1)},${H-B}" fill="url(#pgr)"/><polyline points="${pts}" fill="none" stroke="var(--rose)" stroke-width="2.2" stroke-linejoin="round"/><circle cx="${x(n-1)}" cy="${y(d[n-1].v)}" r="4.5" fill="var(--rose)"/><g id="hov" style="display:none"><line id="hl" y1="${T}" y2="${H-B}" class="hl"/><circle id="hc" r="5.5" fill="var(--bg)" stroke="var(--rose)" stroke-width="2.2"/></g>`;
+ const kind=cssv('--chart').trim()||'line',end=`<circle cx="${x(n-1)}" cy="${y(d[n-1].v)}" r="4.5" fill="var(--rose)"/>`;
+ let pts=d.map((p,i)=>`${x(i).toFixed(1)},${y(p.v).toFixed(1)}`).join(' ');
+ if(kind==='step')pts=d.map((p,i)=>i?`${x(i).toFixed(1)},${y(d[i-1].v).toFixed(1)} ${x(i).toFixed(1)},${y(p.v).toFixed(1)}`:`${x(i).toFixed(1)},${y(p.v).toFixed(1)}`).join(' ');
+ const area=f=>`<polygon points="${x(0)},${H-B} ${pts} ${x(n-1)},${H-B}" fill="${f}"/>`,line=(w,q='')=>`<polyline points="${pts}" fill="none" stroke="var(--rose)" stroke-width="${w}" stroke-linejoin="round" ${q}/>`;
+ let body=area('url(#pgr)')+line(2.2)+end;
+ if(kind==='bars'){const nb=Math.max(12,Math.floor((W-L-R)/15)),bw=(W-L-R)/nb;body='';for(let k=0;k<nb;k++){const a=+t0+span*k/nb,z=+t0+span*(k+1)/nb,q=d.filter(p=>p.t>=a&&p.t<=z).map(p=>p.v);const v=q.length?Math.max(...q):d.reduce((m,p)=>Math.abs(p.t-(a+z)/2)<Math.abs(m.t-(a+z)/2)?p:m).v;body+=`<rect x="${(L+k*bw+1.5).toFixed(1)}" width="${(bw-3).toFixed(1)}" y="${y(v).toFixed(1)}" height="${Math.max(0,H-B-y(v)).toFixed(1)}" fill="var(--rose)" opacity="${k===nb-1?1:.62}"/>`}}
+ if(kind==='pencil')body=area('url(#phat)')+`<g filter="url(#prough)">${line(2.4)}${line(1,'opacity=".5" transform="translate(1.5 1.5)"')}<circle cx="${x(n-1)}" cy="${y(d[n-1].v)}" r="8" fill="none" stroke="var(--rose)" stroke-width="2"/></g>`;
+ if(kind==='step')body=area('url(#pscan)')+line(1.6)+end;
+ if(kind==='scope'){let v='';for(let k=0;k<=24;k++){const q=(L+(W-L-R)*k/24).toFixed(1);v+=`<line x1="${q}" x2="${q}" y1="${T}" y2="${H-B}" class="gl"/>`}body=v+`${line(6,'opacity=".25"')}${line(2)}`+end}
+ sv.innerHTML=`<defs><linearGradient id="pgr" x1="0" x2="0" y1="0" y2="1"><stop offset="0" style="stop-color:var(--rose);stop-opacity:.32"/><stop offset="1" style="stop-color:var(--rose);stop-opacity:0"/></linearGradient><pattern id="phat" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(-52)"><path d="M0 3.5h7" stroke="var(--rose)" stroke-width="1" opacity=".32"/></pattern><pattern id="pscan" width="4" height="4" patternUnits="userSpaceOnUse"><path d="M0 1h4" stroke="var(--rose)" stroke-width="1" opacity=".34"/></pattern><filter id="prough" x="-5%" y="-10%" width="110%" height="120%"><feTurbulence type="fractalNoise" baseFrequency=".035" numOctaves="2" seed="4"/><feDisplacementMap in="SourceGraphic" scale="4"/></filter></defs>${g}${mk}${body}<g id="hov" style="display:none"><line id="hl" y1="${T}" y2="${H-B}" class="hl"/><circle id="hc" r="5.5" fill="var(--bg)" stroke="var(--rose)" stroke-width="2.2"/></g>`;
  sv._c={d,x,y,W,L,R,n};if(S.hov!=null)showHov(S.hov)}
 function hover(e){const sv=$('#pchart'),c=sv._c;if(!c)return;const r=sv.getBoundingClientRect();const px=(e.clientX-r.left)*(c.W/r.width);let best=0,bd=1e9;for(let i=0;i<c.n;i++){const dd=Math.abs(c.x(i)-px);if(dd<bd){bd=dd;best=i}}S.hov=best;showHov(best)}
 function showHov(i){const sv=$('#pchart'),c=sv&&sv._c;if(!c)return;i=Math.min(i,c.n-1);const p=c.d[i];const X=c.x(i),Y=c.y(p.v);$('#hov').style.display='';$('#hl').setAttribute('x1',X);$('#hl').setAttribute('x2',X);$('#hc').setAttribute('cx',X);$('#hc').setAttribute('cy',Y);
@@ -821,7 +830,7 @@ const VIEWS={overview:vOverview,console:vConsole,players:vPlayers,mods:vMods,con
 function modal(html,cls=''){$('#modal').innerHTML=`<div class="ov" data-a="ovClick"><div class="mdl ${cls}" role="dialog" aria-modal="true">${html}</div></div>`;setTimeout(()=>{const f=$('#modal input:not([type=radio]):not([type=checkbox]),#modal textarea')||$('#modal .btn.pri,#modal .btn.solid');f&&f.focus()},30)}
 const cssv=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 function hx(c){if(!c)return'#000000';const x=document.createElement('canvas').getContext('2d');x.fillStyle=c;return x.fillStyle}
-function monTheme(m){m=m||window.monaco;if(!m)return;const v=n=>hx(cssv(n)),t=n=>v(n).slice(1),light=cssv('color-scheme')==='light';
+function monTheme(m){m=m||window.monaco;if(!m||!m.editor)return;const v=n=>hx(cssv(n)),t=n=>v(n).slice(1),light=cssv('color-scheme')==='light';
  m.editor.defineTheme('reforger',{base:light?'vs':'vs-dark',inherit:true,rules:[
   {token:'',foreground:t('--ink')},{token:'comment',foreground:t('--dim'),fontStyle:'italic'},{token:'string',foreground:t('--ok')},{token:'string.key.json',foreground:t('--rose')},{token:'string.value.json',foreground:t('--ok')},
   {token:'number',foreground:t('--warn')},{token:'keyword',foreground:t('--dusk')},{token:'keyword.json',foreground:t('--dusk')},{token:'type',foreground:t('--info')},{token:'delimiter',foreground:t('--mut')},{token:'tag',foreground:t('--rose')},{token:'attribute.name',foreground:t('--warn')},{token:'attribute.value',foreground:t('--ok')},
@@ -834,13 +843,19 @@ function monTheme(m){m=m||window.monaco;if(!m)return;const v=n=>hx(cssv(n)),t=n=
   'editorStickyScroll.background':v('--bg2'),'diffEditor.unchangedRegionBackground':v('--s2'),'diffEditor.unchangedRegionForeground':v('--mut'),'diffEditor.unchangedRegionShadow':'#00000066','diffEditor.unchangedCodeBackground':'#00000000','diffEditor.diagonalFill':v('--ln')+'88','list.hoverBackground':v('--row'),'list.activeSelectionBackground':v('--s3'),'editorSuggestWidget.selectedBackground':v('--s3')}});
  m.editor.setTheme('reforger')}
 const THEMES=[['midnight','Midnight'],['plum','Plum'],['violet','Violet'],['ocean','Ocean'],['forest','Forest'],['ember','Ember'],['graphite','Graphite'],['oled','Pure black'],['light','Light'],['paper','Paper']];
-function setLook(k,v){const d=document.documentElement;d.dataset[k]=v;try{localStorage.setItem('rp.'+k,v)}catch(e){}api('ui_prefs',k,v);if(k==='theme')monTheme();if(window.Chart||S.view==='overview')paint&&paint()}
+const MIL=[['everon','Everon'],['fieldset','Field Set'],['opsmap','Ops Table'],['bunker','Bunker'],['nightops','Night Optic']];
+function setLook(k,v){const d=document.documentElement;d.dataset[k]=v;try{localStorage.setItem('rp.'+k,v)}catch(e){}api('ui_prefs',k,v);if(k==='theme'){monTheme();S.view==='overview'&&drawChart()}if(window.Chart||S.view==='overview')paint&&paint()}
+/* Everon's scene follows this PC's clock unless a time is picked. */
+const TOD=[['auto','Follow the clock'],['dawn','Dawn'],['day','Day'],['dusk','Dusk'],['night','Night']];
+function setTod(){let t='auto';try{t=localStorage.getItem('rp.tod')||'auto'}catch(e){}const h=new Date().getHours();document.documentElement.dataset.tod=t!=='auto'?t:h>=5&&h<9?'dawn':h>=9&&h<17?'day':h>=17&&h<21?'dusk':'night';return t}
+setTod();setInterval(setTod,60000);
 function themeVars(t){const el=document.createElement('div');el.style.display='none';document.documentElement.appendChild(el);const keep=document.documentElement.dataset.theme;document.documentElement.dataset.theme=t;const c=getComputedStyle(document.documentElement),o={b:c.getPropertyValue('--bg').trim(),s:c.getPropertyValue('--s1').trim(),l:c.getPropertyValue('--ln2').trim(),a:c.getPropertyValue('--rose').trim()};document.documentElement.dataset.theme=keep;el.remove();return o}
+const thGrid=list=>{const cur=document.documentElement.dataset.theme;return `<div class="thg">${list.map(([k,l])=>{const c=themeVars(k);return `<button class="thc ${cur===k?'on':''}" data-a="lookTheme" data-v="${k}" aria-pressed="${cur===k}" style="--tb:${c.b};--ts:${c.s};--tl:${c.l};--ta:${c.a}"><div class="thp"><i></i><b><span></span><span></span><span></span></b></div><div class="thn">${l}${cur===k?ic('check',14):''}</div></button>`}).join('')}</div>`};
 function lookDlg(){closePop();const cur=document.documentElement.dataset.theme,den=document.documentElement.dataset.density;
  modal(`<header><span class="mi rose">${ic('palette',20)}</span><div><h2>Appearance</h2><div class="mut sm">Saved on this computer only.</div></div></header>
  <div class="bdy"><div class="fld"><label>Layout</label><div class="seg" role="group" aria-label="Layout density">${[['compact','Compact'],['normal','Normal']].map(([k,l])=>`<button class="${den===k?'on':''}" aria-pressed="${den===k}" data-a="lookDen" data-v="${k}">${l}</button>`).join('')}</div><div class="help">Compact fits more on screen. Normal is roomier and easier to click.</div></div>
- <div class="fld"><label>Theme</label><div class="thg">${THEMES.map(([k,l])=>{const c=themeVars(k);return `<button class="thc ${cur===k?'on':''}" data-a="lookTheme" data-v="${k}" aria-pressed="${cur===k}" style="--tb:${c.b};--ts:${c.s};--tl:${c.l};--ta:${c.a}"><div class="thp"><i></i><b><span></span><span></span><span></span></b></div><div class="thn">${l}${cur===k?ic('check',14):''}</div></button>`}).join('')}</div></div></div>
- <footer><button class="btn pri" data-a="closeModal">Done</button></footer>`)}
+ <div class="fld"><label>Military themes</label><div class="thg arts">${MIL.map(([k,l])=>`<button class="thc ${cur===k?'on':''}" data-a="lookTheme" data-v="${k}" aria-pressed="${cur===k}" style="--pic:url(art/${k}.webp)"><div class="thp"></div><div class="thn">${l}${cur===k?ic('check',14):''}</div></button>`).join('')}</div>${cur==='everon'?`<div class="row wrap g8" style="margin-top:4px"><span class="mut sm">Time of day</span><div class="seg" role="group" aria-label="Time of day in the Everon theme">${TOD.map(([k,l])=>`<button class="${setTod()===k?'on':''}" aria-pressed="${setTod()===k}" data-a="lookTod" data-v="${k}">${l}</button>`).join('')}</div></div>`:''}</div><div class="fld"><label>Standard themes</label>${thGrid(THEMES)}</div></div>
+ <footer><button class="btn pri" data-a="closeModal">Done</button></footer>`,'look')}
 function closeModal(){disposeDiff();S.full=null;$('#modal').innerHTML=''}
 function drawer(html){$('#drawer').innerHTML=`<div class="dscrim" data-a="closeDrawer"></div><aside class="drw" role="dialog" aria-modal="true">${html}</aside>`}
 function closeDrawer(){$('#drawer').innerHTML=''}
@@ -985,7 +1000,7 @@ const A2={
  lbClose:()=>lbClose(),lbBg:(t,e)=>{if(e.target===t||e.target.classList.contains('lbfig'))lbClose()},
  miniFollow:()=>{S.miniFollow=true;const mc=$('#minicon');if(mc)mc.scrollTop=mc.scrollHeight;$('#minifol').hidden=true},
  showRcon:()=>{S.showRcon=!S.showRcon;render()},
- lookDlg:()=>lookDlg(),lookTheme:t=>{setLook('theme',t.dataset.v);lookDlg()},lookDen:t=>{setLook('density',t.dataset.v);lookDlg()},
+ lookDlg:()=>lookDlg(),lookTod:t=>{try{localStorage.setItem('rp.tod',t.dataset.v)}catch(e){}api('ui_prefs','tod',t.dataset.v);setTod();lookDlg()},lookTheme:t=>{setLook('theme',t.dataset.v);lookDlg()},lookDen:t=>{setLook('density',t.dataset.v);lookDlg()},
  fxTrash:()=>trashDrawer(),trRestore:t=>trRestore(t.dataset.v),trReplace:t=>{closeModal();trRestore(t.dataset.v,true)},trView:t=>{closeDrawer();openFile(ROOT+'/panel/trash/'+t.dataset.v)},
  fxDownload:async t=>{closePop();const r=await call('file_download',t.dataset.v);if(r.ok&&r.saved)toast('Saved to '+r.saved)},
  fxRename:t=>{closePop();const p=t.dataset.v;if(FX.tabs.some(x=>x.path===p)){toast('Close the file\'s tab first.',{k:'bad'});return}modal(`<header><span class="mi rose">${ic('edit',20)}</span><div><h2>Rename</h2><div class="mut sm mono">${esc(p.slice(ROOT.length))}</div></div></header><div class="bdy"><div class="fld"><label for="fxname">New name</label><input class="in mono" id="fxname" value="${esc(base(p))}"></div></div><footer><button class="btn gh" data-a="closeModal">Cancel</button><button class="btn pri" data-a="doFxRename" data-v="${esc(p)}">Rename</button></footer>`);setTimeout(()=>{const i=$('#fxname');if(i){const d=i.value.lastIndexOf('.');i.setSelectionRange(0,d>0?d:i.value.length)}},40)},
@@ -1078,13 +1093,32 @@ document.addEventListener('dragend',()=>{S.drag=null;$$('.mrow.drag,.mrow.over')
 window.addEventListener('beforeunload',e=>{closeAllTabs()});
 document.addEventListener('contextmenu',e=>{const r=e.target.closest?.('[data-ctx]');if(!r)return;e.preventDefault();pop(r.querySelector('[data-a=fxMenu]')||r,fxMenuH(r.dataset.ctx,r.dataset.dir==='1'),240)});
 
+/* ================= unsaved work survives a browser crash =================
+   The page hands its unsaved work to Python (memory only) whenever it changes. If the browser inside the window
+   stops, Python opens this page again (see recover.py) and the work is put back here. */
+let draftT=null,draftK='';
+function draftNow(){const files=FX.tabs.filter(isDirty),mods=S.mods&&S.saved&&(JSON.stringify(S.mods)!==JSON.stringify(S.saved)||S.scenario!==S.savedScenario),cfg=S.cfg&&cfgKeys().length;
+ return {key:JSON.stringify([files.map(t=>[t.path,t.model.getAlternativeVersionId(),t.fp]),mods?[S.mods,S.scenario]:0,cfg?S.cfgVals:0]),
+  get:()=>files.length||mods||cfg?{view:S.view,files:files.map(t=>({path:t.path,text:t.model.getValue(),fp:t.fp})),mods:mods?{mods:S.mods,scenario:S.scenario}:null,config:cfg?S.cfgVals:null}:null}}
+async function draftKeep(){const d=draftNow();if(d.key===draftK)return;const r=await api('keep_draft',d.get());if(r.ok)draftK=d.key}
+async function draftBack(modsLoaded){clearInterval(draftT);const r=await api('take_draft'),d=r.ok&&r.draft,left={files:[]};let back=0;
+ if(d){await modsLoaded;
+  if(d.mods){if(S.saved){S.mods=d.mods.mods;S.scenario=d.mods.scenario;refreshMods();back++}else left.mods=d.mods}
+  if(d.config){await loadCfg();if(S.cfg){S.cfgVals=d.config;back++}else left.config=d.config}
+  for(const f of d.files||[]){await openFile(f.path);const t=FX.tabs.find(t=>t.path===f.path);if(t&&t.model&&!t.locked_by){t.model.setValue(f.text);t.fp=f.fp;back++}else left.files.push(f)}
+  go(d.view)}
+ if(r.ok&&r.crashed){let m='The browser part of Panelito stopped and was started again.'+(back?' Your unsaved changes are back, still unsaved.':'')+(r.hint?' '+r.hint:''),bad=false;
+  if(left.files.length||left.mods||left.config){bad=true;const w=await api('draft_to_disk',left);m+=w.ok?` Some changes couldn't be put back. They are kept in ${w.folder}`:` Some changes couldn't be put back and are lost: ${w.error}`}
+  toast(m,{k:bad?'bad':'info'})}
+ draftK='';await draftKeep();draftT=setInterval(draftKeep,1500)}
+
 /* ================= boot ================= */
 let timers=[];
 async function connect(){$('#gatebtn').disabled=true;const r=await api('connect');$('#gatebtn').disabled=false;
  if(!r.ok){showGate(r.needs_person?'qPanel needs you to log in first.':r.error);return}
  S.me=r;$('#gate').hidden=true;api('hide_qpanel');topbar();side();
  timers.forEach(clearInterval);timers=[every(5000,pollDash),every(5000,pollPlayers),every(2000,pollConsole),every(10000,pollPresence),every(10000,pollQp),setInterval(pollView,5000),setInterval(pollAudit,2000)];
- const h=location.hash.slice(1);go(VIEWS[h]?h:S.view);if(isOwner())liveTeam();if(isMod())loadMods(true);updPoll();setInterval(updPoll,150*1000);addEventListener('focus',()=>{if(Date.now()-(S.updAt||0)>60000)updPoll()})}
+ const h=location.hash.slice(1);go(VIEWS[h]?h:S.view);if(isOwner())liveTeam();draftBack(isMod()?loadMods(true):null);updPoll();setInterval(updPoll,150*1000);addEventListener('focus',()=>{if(Date.now()-(S.updAt||0)>60000)updPoll()})}
 /* ================= CUSTOM TITLE BAR =================
    The main window has no Windows frame, so Windows high contrast can't restyle it. Moving, resizing and
    snapping still go through Windows itself (see winframe.py); we only tell it where the mouse grabbed. */
@@ -1100,7 +1134,7 @@ function winInit(){const d=document.documentElement;d.classList.add('frameless')
   if(!dragArea(e.target))return;e.preventDefault();const now=Date.now();if(now-last<450){last=0;W('max').then(setMax);return}last=now;W('grab','drag')},true);
  document.addEventListener('click',e=>{const b=e.target.closest('[data-w]');if(b)W(b.dataset.w).then(setMax)});
  let rt;window.addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(()=>W('state').then(setMax),120)})}
-function boot(){API=window.pywebview?window.pywebview.api:window.DEMO_API;if(!API){$('#main').innerHTML='<div class="card empty">Open this through the Panelito app.</div>';return}if(window.pywebview||/[?&]frame/.test(location.search))winInit();api('ui_prefs').then(r=>{if(!r||!r.ok)return;const d=document.documentElement;['theme','density'].forEach(k=>{const v=r.prefs[k];if(v&&d.dataset[k]!==v){d.dataset[k]=v;try{localStorage.setItem('rp.'+k,v)}catch(e){}if(k==='theme')monTheme()}})});topbar();side();if(/[?&]loggedout\b/.test(location.search)){$('#main').innerHTML='';showGate('Logged out. Log in to qPanel in the qPanel window with the account you want to use, then click Connect.');return}connect()}
+function boot(){API=window.pywebview?window.pywebview.api:window.DEMO_API;if(!API){$('#main').innerHTML='<div class="card empty">Open this through the Panelito app.</div>';return}if(window.pywebview||/[?&]frame/.test(location.search))winInit();api('ui_prefs').then(r=>{if(!r||!r.ok)return;const d=document.documentElement;['theme','density'].forEach(k=>{const v=r.prefs[k];if(v&&d.dataset[k]!==v){d.dataset[k]=v;try{localStorage.setItem('rp.'+k,v)}catch(e){}if(k==='theme')monTheme()}});if(r.prefs.tod){try{localStorage.setItem('rp.tod',r.prefs.tod)}catch(e){}setTod()}});topbar();side();if(/[?&]loggedout\b/.test(location.search)){$('#main').innerHTML='';showGate('Logged out. Log in to qPanel in the qPanel window with the account you want to use, then click Connect.');return}connect()}
 addEventListener('hashchange',()=>{const v=location.hash.slice(1);if(S.me&&VIEWS[v]&&v!==S.view)go(v)});
 if(window.pywebview&&window.pywebview.api)boot();else if(window.DEMO_API)boot();else window.addEventListener('pywebviewready',boot);
 }

@@ -1,4 +1,5 @@
 """Reforger panel: the window, and the actions its buttons call."""
+import ctypes
 import datetime
 import functools
 import json
@@ -37,7 +38,7 @@ def _err(msg, **data):
     return {"ok": False, "error": str(msg), **data}
 
 
-QUIET = {"activity_qpanel", "win", "host_stats", "ui_prefs", "quick_status", "renew_lock", "console_tail", "locks", "dashboard", "players", "presence", "player_history",
+QUIET = {"keep_draft", "take_draft", "activity_qpanel", "win", "host_stats", "ui_prefs", "quick_status", "renew_lock", "console_tail", "locks", "dashboard", "players", "presence", "player_history",
          "qpanel_status", "activity", "mods_state", "config_form", "list_dir", "bans", "recent_sessions", "owner_overview"}
 
 
@@ -85,6 +86,7 @@ class Api:
         self._subs = SubUsers(self._qp)
         self._role = ""
         self._tracker = Tracker()
+        self._draft, self._crashed = None, False     # the page's unsaved work, in memory only
 
     # ------------------------------------------------------------------ session
     @action
@@ -117,6 +119,7 @@ class Api:
             self._record("logout")
         self._files.set_login("", "")
         self._role = ""
+        self._draft, self._crashed = None, False
         self._qp.logout()
         return _ok(message=f"{who or 'You'} logged out.")
 
@@ -586,11 +589,44 @@ class Api:
             prefs = json.loads(f.read_text("utf-8")) if f.exists() else {}
         except Exception:  # noqa: BLE001 - a broken prefs file just resets the look
             prefs = {}
-        if key in ("theme", "density") and isinstance(value, str) and re.fullmatch(r"[a-z]{2,12}", value):
+        if key in ("theme", "density", "tod") and isinstance(value, str) and re.fullmatch(r"[a-z]{2,12}", value):
             prefs[key] = value
             f.parent.mkdir(parents=True, exist_ok=True)
             f.write_text(json.dumps(prefs), "utf-8")
         return _ok(prefs=prefs)
+
+    # ------------------------------------------------------------------ unsaved work (see recover.py)
+    @action
+    def keep_draft(self, draft):
+        """The page hands over its unsaved work whenever it changes, so a browser crash can't lose it."""
+        self._draft, self._crashed = draft, False
+        return _ok()
+
+    @action
+    def take_draft(self):
+        return _ok(crashed=self._crashed, hint=self._guard.hint, draft=self._draft if self._crashed else None)
+
+    @action
+    def draft_to_disk(self, draft):
+        """Unsaved work that couldn't be put back in the page: keep it in a folder on this PC."""
+        return _ok(folder=_write_draft(draft))
+
+    def _browser_lost(self, name):
+        if name == "qpanel":
+            self._qp.lost()
+        else:
+            self._crashed = True
+
+    def _browser_gone(self):
+        text = "The browser part of Panelito keeps stopping, so Panelito will close now. Start it again to go on."
+        if self._guard.hint:
+            text += f"\n\n{self._guard.hint}"
+        if self._draft:
+            try:
+                text += f"\n\nYour unsaved changes were kept in:\n{_write_draft(self._draft)}"
+            except OSError as e:
+                text += f"\n\nYour unsaved changes could not be kept: {e}"
+        return text
 
     @action
     def trash_list(self):
@@ -979,8 +1015,41 @@ def _describe(e: dict) -> str:
     return ", ".join(f"{k}: {e[k]}" for k in keys if e[k] not in ("", None))
 
 
+def _write_draft(draft: dict) -> str:
+    folder = settings.LOCAL_DIR / "unsaved" / datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    folder.mkdir(parents=True, exist_ok=True)
+    for i, f in enumerate(draft.get("files") or [], 1):
+        (folder / f"{i}-{posixpath.basename(f['path'])}").write_text(f["text"], "utf-8", newline="")
+    for part in ("mods", "config"):
+        if draft.get(part):
+            (folder / f"{part}.json").write_text(json.dumps(draft[part], indent=2, ensure_ascii=False), "utf-8")
+    return str(folder)
+
+
+def _end_process():
+    """End at once, without Python's and .NET's own shutdown: background threads that still call the
+    windows during it crashed pythonw.exe after closing."""
+    if os.name == "nt":
+        k = ctypes.windll.kernel32
+        k.GetCurrentProcess.restype = ctypes.c_void_p
+        k.TerminateProcess(ctypes.c_void_p(k.GetCurrentProcess()), 0)
+    os._exit(0)
+
+
+def _refresh_icon():
+    try:
+        update.refresh_shortcut_icon()
+    except Exception:
+        pass   # only the picture on a shortcut
+
+
 def main():
     settings.BROWSER_PROFILE.mkdir(parents=True, exist_ok=True)
+    try:   # its own taskbar button, not one shared with other Python programs
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Piloto.Panelito")
+    except (AttributeError, OSError):
+        pass
+    threading.Thread(target=_refresh_icon, daemon=True).start()
     api = Api()
     qp_win = webview.create_window("qPanel (log in here)", f"{settings.QP}/",  # NOT the service page: its live console never finishes loading
                                    width=1100, height=800, x=120, y=80, js_api=api._qp.bridge)
@@ -990,18 +1059,29 @@ def main():
     api._win = webview.create_window(f"Panelito {__version__} · by Piloto", f"{UI}?v={stamp}", js_api=api,
                           width=1250, height=850, min_size=(900, 600), text_select=True,
                           frameless=True, easy_drag=False, shadow=True, background_color="#0e1320")
-    from . import winframe
+    from . import recover, winframe
+    guard = api._guard = recover.Recovery({qp_win: "qpanel", api._win: "main"}, api._browser_lost, api._browser_gone)
     api._win.events.shown += lambda: winframe.setup(api._win)
+
+    quitting = threading.Event()
+    qp_win.events.before_show += lambda: winframe.hide_on_close(qp_win, api._qp.hide, quitting.is_set)
 
     def quit_all():
         # Closing Panelito ends everything: the hidden qPanel window and any background work too
+        quitting.set()
+        guard.stop()
         try:
             qp_win.destroy()
         except Exception:
             pass
-        threading.Timer(3.0, lambda: os._exit(0)).start()
+        threading.Timer(3.0, _end_process).start()
     api._win.events.closed += quit_all
-    webview.start(private_mode=False, storage_path=str(settings.BROWSER_PROFILE), http_server=True)
+    webview.start(private_mode=False, storage_path=str(settings.BROWSER_PROFILE), http_server=True,
+                  icon=str(update.ICON))
+    # All windows are gone. The timer above can't be relied on (its thread is a daemon, which Python doesn't
+    # wait for), so end here, after a moment for the page's last calls (giving file locks back).
+    time.sleep(1.5)
+    _end_process()
 
 
 if __name__ == "__main__":
