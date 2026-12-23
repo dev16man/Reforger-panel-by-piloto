@@ -72,7 +72,7 @@ try {
     $code = $LASTEXITCODE
     $toolBin = ((& $uv tool dir --bin 2>$null) | Out-String).Trim()
     $toolDir = ((& $uv tool dir 2>$null) | Out-String).Trim()
-    $ico = Join-Path $toolDir 'reforger-panel\Lib\site-packages\reforger_panel\panelito.ico'
+    $ico = Join-Path $toolDir 'reforger-panel\Lib\site-packages\reforger_panel\field-radio.ico'
     & $uv tool update-shell 2>&1 | Out-Null   # lets 'reforger-panel' work in new terminals
     $ErrorActionPreference = 'Stop'
     if ($code -ne 0) { $out | Select-Object -Last 15 | ForEach-Object { Write-Host "  $_" }; throw 'Installing the panel failed (see the lines above).' }

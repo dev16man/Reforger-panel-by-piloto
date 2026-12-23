@@ -112,7 +112,7 @@ const online=()=>!!(S.a2s&&S.a2s.name);
 const NAV=[['Server',[['overview','Overview','grid'],['console','Console','terminal',isMod],['players','Players','users'],['mods','Mods','package',isMod],['config','Server config','sliders',isMod],['files','Files','folder',isMod]]],['Team',[['team','Members & roles','shield',isOwner],['audit','Audit log','history']]]];
 const navItems=()=>NAV.flatMap(([,it])=>it).filter(x=>!x[3]||x[3]());
 function side(){
- $('#side').innerHTML=`<div class="brand"><img src="logo.png" alt=""><span class="bname"><b>Panelito</b><small>by Piloto</small></span></div>
+ $('#side').innerHTML=`<div class="brand"><img src="logo.png?radio" alt=""><span class="bname"><b>Panelito</b><small>by Piloto</small></span></div>
  <div class="srv"><span data-live="sidedot"></span><span class="grow"><span class="nm" data-live="srvname"></span><span class="dim sm" data-live="sidesub"></span></span></div>
  ${NAV.map(([g,items])=>{const vis=items.filter(x=>!x[3]||x[3]());return vis.length?`<div class="grp">${g}</div>${vis.map(([v,l,i])=>`<button class="nav ${S.view===v?'on':''}" data-a="go" data-v="${v}">${ic(i)}<span>${l}</span>${v==='players'?'<span class="bd" data-live="players"></span>':v==='mods'?'<span class="bd hot" data-live="modsbadge" hidden></span>':''}</button>`).join('')}`:''}).join('')}
  <div class="sidefoot"><div class="grp" style="padding-top:0">Team here now</div><div id="pres"></div>
