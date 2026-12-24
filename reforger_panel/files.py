@@ -26,6 +26,11 @@ def _now() -> float:
     return time.time()
 
 
+def backoff_seconds(fails: int) -> int:
+    """Wait after `fails` failed SFTP connects in a row: 30 s, 1 min, 2 min, 4 min, then 5 min."""
+    return min(30 * 2 ** max(0, fails - 1), 300)
+
+
 def _file_id(path: str) -> str:
     return path.strip("/").replace("/", "__")
 
@@ -45,12 +50,16 @@ class Files:
         self._last_use = 0.0
         self._console = {"path": "", "offset": 0}
         self._hist_cache: dict[str, tuple] = {}
+        self._connecting = None          # asyncio.Lock, made on the loop: one connect at a time
+        self._fails = 0                  # failed connects in a row
+        self._retry_at = 0.0             # no new connect before this time
         self._idle_watch()
 
     # ------------------------------------------------------------------ plumbing
     def set_login(self, user: str, password: str):
         if (user, password) != (self._user, self._pw):
             self._user, self._pw = user, password
+            self._fails, self._retry_at = 0, 0.0     # new login: try it straight away
             self.run(self._close())
 
     @property
@@ -73,23 +82,53 @@ class Files:
         if conn:
             conn.close()
 
+    def _wait_msg(self) -> str:
+        secs = max(1, round(self._retry_at - _now()))
+        return f"File access (SFTP) is down. Panelito tries again in {secs} s."
+
     async def _s(self):
         self._last_use = _now()
+        if self._conn and self._conn.is_closed():         # dropped by the server: start over
+            self._conn, self._sftp = None, None
         if self._sftp:
             return self._sftp
         if not (self._user and self._pw):
             raise RuntimeError("No SFTP access for this account (admins don't have FTP).")
+        if self._connecting is None:
+            self._connecting = asyncio.Lock()
+        async with self._connecting:                      # every other caller waits here
+            if self._sftp:                                # someone else just connected
+                return self._sftp
+            if _now() < self._retry_at:                   # backing off: don't touch the server
+                raise RuntimeError(self._wait_msg())
+            try:
+                await self._connect()
+            except Exception as e:  # noqa: BLE001
+                self._fails += 1
+                self._retry_at = _now() + backoff_seconds(self._fails)
+                print(f"[sftp] connect failed ({type(e).__name__}), try {self._fails}; "
+                      f"next try in {backoff_seconds(self._fails)} s", flush=True)
+                if isinstance(e, RuntimeError):           # our own message (e.g. key changed)
+                    raise
+                raise RuntimeError(self._wait_msg()) from e
+            self._fails, self._retry_at = 0, 0.0
+            return self._sftp
+
+    async def _connect(self):
         conn = await asyncssh.connect(settings.HOST, settings.SFTP_PORT, username=self._user,
-                                      password=self._pw, known_hosts=None,
+                                      password=self._pw, known_hosts=None, connect_timeout=15,
                                       kex_algs=settings.SFTP_KEX)
-        fp = conn.get_server_host_key().get_fingerprint("sha256")
-        if fp != settings.SFTP_HOST_KEY_SHA256:
+        try:
+            fp = conn.get_server_host_key().get_fingerprint("sha256")
+            if fp != settings.SFTP_HOST_KEY_SHA256:
+                raise RuntimeError(f"SFTP server key changed ({fp}). Not connecting: tell the owner.")
+            sftp = await conn.start_sftp_client()
+            for d in ("locks", "log", "backups"):
+                await sftp.makedirs(f"{P}/{d}", exist_ok=True)
+        except BaseException:
             conn.close()
-            raise RuntimeError(f"SFTP server key changed ({fp}). Not connecting: tell the owner.")
-        self._conn, self._sftp = conn, await conn.start_sftp_client()
-        for d in ("locks", "log", "backups"):
-            await self._sftp.makedirs(f"{P}/{d}", exist_ok=True)
-        return self._sftp
+            raise
+        self._conn, self._sftp = conn, sftp
 
     async def _read_bytes(self, path) -> bytes:
         s = await self._s()
