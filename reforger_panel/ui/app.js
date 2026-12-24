@@ -176,7 +176,29 @@ function paint(force){
  const pw=$('#power');if(pw&&(force||pw.dataset.k!==powerKey())){pw.dataset.k=powerKey();pw.innerHTML=power()}
  $('#livechip').innerHTML=online()?`<span class="dot pulse" style="color:var(--ok)"></span>Live`:`<span class="dot" style="color:var(--bad)"></span>No answer`;
  $('#livechip').className='chip '+(online()?'ok':'bad');
+ qzChip();
 }
+/* ---- Qonzer health: SFTP (from Panelito's back-off state: no extra requests), the qPanel website, the game ---- */
+const mss=s=>{s=Math.max(0,Math.ceil(s));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+const qzNext=()=>{const f=S.sftp||{};return f.state==='down'?Math.max(0,(f.retry_in||0)-(Date.now()-(S.sftpAt||Date.now()))/1e3):null};
+function qzRows(){const f=S.sftp||{},rows=[],n=qzNext();
+ if(f.state&&f.state!=='none')rows.push(f.state==='down'
+  ?{k:'bad',name:'File access (SFTP)',st:'Down',txt:`Failed ${f.fails} time${f.fails>1?'s':''} in a row, down for ${dur((f.down_for||0)+(Date.now()-S.sftpAt)/1e3)}. ${n>0?`Next check in ${mss(n)}.`:'Checking on the next poll.'} Panelito waits longer after each failure (up to 5 min) so the host doesn't block your IP.`}
+  :{k:f.state==='ok'?'ok':'',name:'File access (SFTP)',st:f.state==='ok'?'Working':'Not checked yet',txt:f.ok_ago!=null?`Last worked ${f.ok_ago<5?'just now':dur(f.ok_ago)+' ago'}.`:'Checked the first time Panelito needs a file.'});
+ const qd=S.qpDown&&Date.now()-S.qpDown>15e3;
+ rows.push(qd?{k:'bad',name:'qPanel website',st:'Not answering',txt:`No answer for ${dur((Date.now()-S.qpDown)/1e3)}. Start, stop, restart and CPU/RAM need it.`}
+  :{k:S.qpAt?'ok':'',name:'qPanel website',st:S.qpAt?'Working':'Not checked yet',txt:S.qpAt?`Last answered ${Math.round((Date.now()-S.qpAt)/1e3)} s ago. Checked every 10 s.`:''});
+ rows.push(S.phase?{k:'warn',name:'Game server',st:S.phase.label,txt:'Your own start/stop/restart is in progress.'}
+  :online()?{k:'ok',name:'Game server',st:'Answering',txt:`${S.a2s.players} of ${S.a2s.max_players} players. Checked every 5 s.`}
+  :{k:'bad',name:'Game server',st:'Not answering',txt:'No answer to status queries: it may be stopped or starting, or Qonzer\'s machine is down.'});
+ return rows}
+function qzChip(){const c=$('#qzchip');if(!c)return;c.hidden=!S.me;if(!S.me)return;
+ const rows=qzRows(),bad=rows.filter(r=>r.k==='bad'&&r.name!=='Game server'),n=qzNext();
+ const html=bad.length?`<span class="dot pulse" style="color:var(--bad)"></span>Qonzer: ${esc(bad.map(r=>r.name==='File access (SFTP)'?'files down':'qPanel down').join(', '))}${n!=null?` · next check ${n>0?mss(n):'now'}`:''}`
+  :`<span class="dot" style="color:var(--ok)"></span>Qonzer OK`;
+ if(c.dataset.h!==html){c.dataset.h=html;c.innerHTML=html;c.className='chip '+(bad.length?'bad':'ok');c.title=bad.length?'Qonzer is having problems. Click for details.':'File access and qPanel are working. Click for details.'}
+ const b=$('#qzbody');if(b){const h=qzBody();if(b.dataset.h!==h){b.dataset.h=h;b.innerHTML=h}}}
+function qzBody(){return qzRows().map(r=>`<div class="qzrow"><span class="dot" style="color:var(--${r.k==='ok'?'ok':r.k==='bad'?'bad':r.k==='warn'?'warn':'mut'})"></span><div><b>${esc(r.name)}</b> · <span class="${r.k==='bad'?'bad':''}">${esc(r.st)}</span><div class="mut sm">${esc(r.txt)}</div></div></div>`).join('')}
 function pill(){if(S.phase)return `<span class="chip warn">${ic('restart',13,'spin')}${esc(S.phase.label)}…</span>`;
  return online()?`<span class="chip ok"><span class="dot pulse"></span>Online${S.qp&&Date.parse(S.qp.started)?' · up '+dur((Date.now()-Date.parse(S.qp.started))/1e3):''}</span>`:`<span class="chip bad"><span class="dot"></span>Not answering</span>`}
 const spark=a=>{const mn=Math.min(...a),mx=Math.max(...a),r=mx-mn||1,w=120,h=42;const p=a.map((v,i)=>`${(i*w/(a.length-1)).toFixed(1)},${(h-3-(v-mn)/r*(h-10)).toFixed(1)}`).join(' ');return `<polygon points="0,${h} ${p} ${w},${h}" fill="currentColor" opacity=".13"/><polyline points="${p}" fill="none" stroke="currentColor" stroke-width="1.7" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>`};
@@ -184,7 +206,7 @@ const spark=a=>{const mn=Math.min(...a),mx=Math.max(...a),r=mx-mn||1,w=120,h=42;
 /* ================= polling ================= */
 function every(ms,f){f();return setInterval(f,ms)}
 async function pollDash(){if(S.busy.dash)return;S.busy.dash=1;const r=await api('dashboard');S.busy.dash=0;if(!r.ok)return;
- S.a2s=r.a2s||{};S.peak=r.peak;S.live.push([Date.now()/1e3,online()?S.a2s.players:null]);if(S.live.length>180)S.live.shift();
+ S.a2s=r.a2s||{};S.peak=r.peak;S.sftp=r.sftp||{};S.sftpAt=Date.now();S.live.push([Date.now()/1e3,online()?S.a2s.players:null]);if(S.live.length>180)S.live.shift();
  phaseTick();paint();if(S.view==='overview'&&S.range==='live')drawChart()}
 async function pollPlayers(){if(S.busy.pl||!S.me)return;S.busy.pl=1;const r=await api('players');S.busy.pl=0;
  if(!r.ok){if(r.needs_person)showGate(r.error);return}S.players=r.rows;S.playersAt=Date.now();for(const id of [...S.sel])if(!S.players.find(p=>p.id===id))S.sel.delete(id);
@@ -209,7 +231,7 @@ function power(){
   const cur=steps.findIndex(s=>!s[1]);return `<div class="pbox"><b>${esc(S.phase.label)} the server</b><div class="steps">${steps.map((s,i)=>`<div class="${s[1]?'done':i===cur?'cur':''}">${s[1]?ic('check',16):i===cur?ic('restart',16,'spin'):ic('clock',16)}${s[0]}</div>`).join('')}</div><div class="dim sm">Followed live through the public server status.</div></div>`}
  return online()?`<button class="btn lg pw pw-re" data-a="restartDlg">${ic('restart')}Restart</button><button class="btn lg pw pw-stop" data-a="stopDlg">${ic('stop')}Stop</button>`:`<button class="btn lg pw pw-go" data-a="startSrv">${ic('play')}Start</button><button class="btn lg pw pw-re" data-a="restartDlg">${ic('restart')}Restart</button><div class="pmeta mut">Not answering: it may be stopped, starting or stuck.</div>`}
 async function srvCmd(what){const r=await call('server_command',what);if(r.ok){S.phase={kind:what,t0:Date.now(),down:false,label:what==='stop'?'Stopping':what==='start'?'Starting':'Restarting'};paint(true);toast(r.message)}}
-async function qpStatus(quiet){if(S.busy.qp)return;S.busy.qp=1;const r=quiet?await api('qpanel_status'):await call('qpanel_status');S.busy.qp=0;if(r.ok){S.qp=r;S.qpAt=Date.now();const c=cpuPlan(),m=memPlan();S.cpuH=S.cpuH||[];S.memH=S.memH||[];if(c!=null){S.cpuH.push(c);S.cpuPk=Math.max(S.cpuPk||0,c)}if(m!=null){S.memH.push(m);S.memPk=Math.max(S.memPk||0,+r.memory_bytes)}S.cpuH=S.cpuH.slice(-60);S.memH=S.memH.slice(-60);if(!S.hostAt||Date.now()-S.hostAt>15e3){S.hostAt=Date.now();api('host_stats').then(h=>{if(h&&h.ok){S.host=h;paint()}})}paint()}else if(r.needs_person)showGate(r.error)}
+async function qpStatus(quiet){if(S.busy.qp)return;S.busy.qp=1;const r=quiet?await api('qpanel_status'):await call('qpanel_status');S.busy.qp=0;if(!r.ok&&!r.needs_person)S.qpDown=S.qpDown||Date.now();else S.qpDown=0;if(r.ok){S.qp=r;S.qpAt=Date.now();const c=cpuPlan(),m=memPlan();S.cpuH=S.cpuH||[];S.memH=S.memH||[];if(c!=null){S.cpuH.push(c);S.cpuPk=Math.max(S.cpuPk||0,c)}if(m!=null){S.memH.push(m);S.memPk=Math.max(S.memPk||0,+r.memory_bytes)}S.cpuH=S.cpuH.slice(-60);S.memH=S.memH.slice(-60);if(!S.hostAt||Date.now()-S.hostAt>15e3){S.hostAt=Date.now();api('host_stats').then(h=>{if(h&&h.ok){S.host=h;paint()}})}paint()}else if(r.needs_person)showGate(r.error)}
 /* qPanel's CPU and memory % are shares of the whole host machine; show them against this server's plan instead */
 const qspec=()=>(S.qp&&S.qp.specs)||{};
 const cpuCores=()=>{const q=S.qp,sp=qspec();return q&&q.cpu!==''&&q.cpu!=null&&sp.host_threads?(+q.cpu)*sp.host_threads/100:null};
@@ -881,6 +903,13 @@ function showGate(msg){$('#gate').hidden=false;if(msg)$('#gatemsg').textContent=
 
 /* ================= actions ================= */
 const A2={
+ qzInfo:()=>{closePop();modal(`<header><span class="mi">${ic('info',20)}</span><div><h2>Qonzer status</h2><div class="mut sm">What Panelito can reach right now.</div></div></header><div class="qzbody" id="qzbody">${qzBody()}</div><footer><button class="btn gh" data-a="closeModal">Close</button><button class="btn pri" data-a="qzCheck" id="qzcheck">Check now</button></footer>`)},
+ qzCheck:async()=>{const b=$('#qzcheck');if(b){b.disabled=true;b.textContent='Checking…'}
+  const [r]=await Promise.all([api('qonzer_check_now'),qpStatus(true)]);
+  if(r.ok){S.sftp=r.sftp||{};S.sftpAt=Date.now();S.a2s=r.a2s||{}}
+  paint();const bad=qzRows().filter(x=>x.k==='bad');
+  toast(!r.ok?r.error:bad.length?`Still down: ${bad.map(x=>x.name).join(', ')}.`:'Everything answers.',{k:!r.ok||bad.length?'bad':''});
+  if(b){b.disabled=false;b.textContent='Check now'}},
  noop(){},go:t=>go(t.dataset.v),openSide:()=>$('#app').classList.add('open'),closeSide:()=>$('#app').classList.remove('open'),
  palette,palRun:t=>{const x=S.pal.items[+t.dataset.v];closeModal();x&&x.run()},
  ovClick:(t,e)=>{if(e.target===t)closeModal()},closeModal,closeDrawer,

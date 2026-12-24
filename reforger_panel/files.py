@@ -53,14 +53,50 @@ class Files:
         self._connecting = None          # asyncio.Lock, made on the loop: one connect at a time
         self._fails = 0                  # failed connects in a row
         self._retry_at = 0.0             # no new connect before this time
+        self._down_since = 0.0           # first failure of the current run of failures
+        self._last_ok = 0.0              # last time SFTP was known to work
+        self._forced_at = 0.0            # last 'Check now'
         self._idle_watch()
 
     # ------------------------------------------------------------------ plumbing
     def set_login(self, user: str, password: str):
         if (user, password) != (self._user, self._pw):
             self._user, self._pw = user, password
-            self._fails, self._retry_at = 0, 0.0     # new login: try it straight away
+            self._fails, self._retry_at, self._down_since = 0, 0.0, 0.0   # new login: try it straight away
             self.run(self._close())
+
+    def health(self) -> dict:
+        """For the top bar: is SFTP working? Read from memory only, never contacts the server."""
+        if not (self._user and self._pw):
+            return {"state": "none"}
+        ago = round(_now() - self._last_ok) if self._last_ok else None
+        if self._fails:
+            return {"state": "down", "fails": self._fails, "retry_in": max(0, round(self._retry_at - _now())),
+                    "down_for": round(_now() - self._down_since), "ok_ago": ago}
+        return {"state": "ok" if self._last_ok else "unknown", "ok_ago": ago}
+
+    def check_now(self) -> dict:
+        """The 'Check now' button: skip the wait and make one real round trip to the SFTP server."""
+        if self._user and self._pw and _now() - self._forced_at >= 10:   # at most one forced try per 10 s
+            self._forced_at = _now()
+
+            async def go():
+                self._retry_at = 0.0
+                for _ in range(2):                        # an old connection may be dead: replace it once
+                    try:
+                        s = await self._s()
+                        await s.stat(settings.SERVER_DIR)
+                        self._last_ok = _now()
+                        return
+                    except asyncssh.Error:
+                        await self._close()
+                    except Exception:  # noqa: BLE001  (connect failed: back-off already recorded)
+                        return
+            try:
+                self.run(go(), timeout=45)
+            except Exception:  # noqa: BLE001
+                pass
+        return self.health()
 
     @property
     def user(self):
@@ -91,6 +127,7 @@ class Files:
         if self._conn and self._conn.is_closed():         # dropped by the server: start over
             self._conn, self._sftp = None, None
         if self._sftp:
+            self._last_ok = _now()
             return self._sftp
         if not (self._user and self._pw):
             raise RuntimeError("No SFTP access for this account (admins don't have FTP).")
@@ -104,6 +141,8 @@ class Files:
             try:
                 await self._connect()
             except Exception as e:  # noqa: BLE001
+                if not self._fails:
+                    self._down_since = _now()
                 self._fails += 1
                 self._retry_at = _now() + backoff_seconds(self._fails)
                 print(f"[sftp] connect failed ({type(e).__name__}), try {self._fails}; "
@@ -111,7 +150,7 @@ class Files:
                 if isinstance(e, RuntimeError):           # our own message (e.g. key changed)
                     raise
                 raise RuntimeError(self._wait_msg()) from e
-            self._fails, self._retry_at = 0, 0.0
+            self._fails, self._retry_at, self._down_since, self._last_ok = 0, 0.0, 0.0, _now()
             return self._sftp
 
     async def _connect(self):

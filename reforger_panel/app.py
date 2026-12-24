@@ -281,7 +281,13 @@ class Api:
         """Polled every few seconds: public A2S status + today's peak (no qPanel request)."""
         info = net.a2s_info()
         self._tracker.count(info.get("players") if info else None)
-        return _ok(a2s=info, peak=self._tracker.peak_today())
+        return _ok(a2s=info, peak=self._tracker.peak_today(), sftp=self._files.health())
+
+    @action
+    def qonzer_check_now(self):
+        """'Check now' in the Qonzer status: one SFTP round trip now (modders) and a fresh game query."""
+        info = net.a2s_info()
+        return _ok(sftp=self._files.check_now(), a2s=info)
 
     @action
     def player_history(self, hours):
