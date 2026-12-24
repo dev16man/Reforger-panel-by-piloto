@@ -200,7 +200,7 @@ def upgrade_and_restart() -> str:
     return f"Updating in the background; log: {log}"
 
 
-ICON = pathlib.Path(__file__).with_name("field-radio.ico")
+ICON = pathlib.Path(__file__).with_name("panelito.ico")
 
 
 def refresh_shortcut_icon() -> None:
