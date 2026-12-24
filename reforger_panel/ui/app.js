@@ -174,8 +174,10 @@ function paint(force){
  $$('[data-status]').forEach(e=>e.innerHTML=pill());
  const hc=$('#herochips');if(hc){const h=(S.a2s.map?`<span class="chip">${ic('map',13)}${esc(S.a2s.map)}</span>`:'')+(S.a2s.version?`<span class="chip">Game ${esc(S.a2s.version)}</span>`:'');if(hc.dataset.k!==h){hc.dataset.k=h;hc.innerHTML=h}}
  const pw=$('#power');if(pw&&(force||pw.dataset.k!==powerKey())){pw.dataset.k=powerKey();pw.innerHTML=power()}
- $('#livechip').innerHTML=online()?`<span class="dot pulse" style="color:var(--ok)"></span>Live`:`<span class="dot" style="color:var(--bad)"></span>No answer`;
- $('#livechip').className='chip '+(online()?'ok':'bad');
+ {const lc=$('#livechip'),on=online(),ph=!on&&S.phase;   /* the game server's own answer to status queries (every 5 s) */
+ lc.innerHTML=on?`<span class="dot pulse" style="color:var(--ok)"></span>Server online`:ph?`${ic('restart',13,'spin')}Server ${esc(S.phase.label.toLowerCase())}…`:`<span class="dot" style="color:var(--bad)"></span>Server not answering`;
+ lc.className='chip '+(on?'ok':ph?'warn':'bad');
+ lc.title=on?`The Reforger server answers status queries: ${S.a2s.players} of ${S.a2s.max_players} players. Checked every 5 s.`:ph?'Your start/stop/restart is in progress.':'The Reforger server doesn\'t answer status queries: it may be starting, stopped, or its machine is down. Checked every 5 s.'}
  qzChip();
 }
 /* ---- Qonzer health: SFTP (from Panelito's back-off state: no extra requests), the qPanel website, the game ---- */
@@ -188,12 +190,12 @@ function qzRows(){const f=S.sftp||{},rows=[],n=qzNext();
  const qd=S.qpDown&&Date.now()-S.qpDown>15e3;
  rows.push(qd?{k:'bad',name:'qPanel website',st:'Not answering',txt:`No answer for ${dur((Date.now()-S.qpDown)/1e3)}. Start, stop, restart and CPU/RAM need it.`}
   :{k:S.qpAt?'ok':'',name:'qPanel website',st:S.qpAt?'Working':'Not checked yet',txt:S.qpAt?`Last answered ${Math.round((Date.now()-S.qpAt)/1e3)} s ago. Checked every 10 s.`:''});
- rows.push(S.phase?{k:'warn',name:'Game server',st:S.phase.label,txt:'Your own start/stop/restart is in progress.'}
-  :online()?{k:'ok',name:'Game server',st:'Answering',txt:`${S.a2s.players} of ${S.a2s.max_players} players. Checked every 5 s.`}
-  :{k:'bad',name:'Game server',st:'Not answering',txt:'No answer to status queries: it may be stopped or starting, or Qonzer\'s machine is down.'});
+ rows.push(S.phase?{k:'warn',name:'Reforger server',st:S.phase.label,txt:'Your own start/stop/restart is in progress.'}
+  :online()?{k:'ok',name:'Reforger server',st:'Answering',txt:`${S.a2s.players} of ${S.a2s.max_players} players. Checked every 5 s.`}
+  :{k:'bad',name:'Reforger server',st:'Not answering',txt:'No answer to status queries: it may be stopped or starting, or Qonzer\'s machine is down.'});
  return rows}
 function qzChip(){const c=$('#qzchip');if(!c)return;c.hidden=!S.me;if(!S.me)return;
- const rows=qzRows(),bad=rows.filter(r=>r.k==='bad'&&r.name!=='Game server'),n=qzNext();
+ const rows=qzRows(),bad=rows.filter(r=>r.k==='bad'&&r.name!=='Reforger server'),n=qzNext();
  const html=bad.length?`<span class="dot pulse" style="color:var(--bad)"></span>Qonzer: ${esc(bad.map(r=>r.name==='File access (SFTP)'?'files down':'qPanel down').join(', '))}${n!=null?` · next check ${n>0?mss(n):'now'}`:''}`
   :`<span class="dot" style="color:var(--ok)"></span>Qonzer OK`;
  if(c.dataset.h!==html){c.dataset.h=html;c.innerHTML=html;c.className='chip '+(bad.length?'bad':'ok');c.title=bad.length?'Qonzer is having problems. Click for details.':'File access and qPanel are working. Click for details.'}
