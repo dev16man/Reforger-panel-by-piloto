@@ -157,7 +157,7 @@ class Api:
 
     @action
     def save_world(self):
-        """Ask the save fix mod (1.1.0+) to save the world now, and wait until the server says it finished."""
+        """Ask the save fix mod (1.0.1+) to save the world now, and wait until the server says it finished."""
         end = time.time() + SAVE_WAIT
         def ask(command):
             try:
@@ -178,7 +178,7 @@ class Api:
                     return _err(f"The server can't save right now: {why[1].strip()}.")
                 if "missing permission" in text.lower():
                     return _err("RCON isn't allowed to save: the server config gives it monitor rights, and saving needs admin rights.")
-                return _err("The server has no save command. It needs Everdead Persistence Fix 1.1.0 or newer.",
+                return _err("The server has no save command. It needs Everdead Persistence Fix 1.0.1 or newer.",
                             unsupported=True)
             number, state = int(m[1]), m[2]
             first = number if first is None else first
@@ -470,7 +470,7 @@ class Api:
                 add("ok", f"{label} version", have, f"Same version the save fix was tested with ({TESTED[mid]}).")
             elif mid == FIX_MOD and have == "1.0.0":
                 add("ok", f"{label} version", have,
-                    "Saving works with this version. 1.1.0 adds the save command that Save, then restart needs."
+                    "Saving works with this version. 1.0.1 adds the save command that Save, then restart needs."
                     + (" The server uses this pinned version." if pinned else ""))
             else:
                 add("warn", f"{label} version", f"{have} (tested {TESTED[mid]})",
@@ -1069,7 +1069,7 @@ FEATURES = f"{settings.PANEL_DIR}/features.json"           # team-wide on/off fo
 FEATURE_KEYS = {"everdead_saves": "Everdead save checks"}
 EVERDEAD, FIX_MOD, INFECTION = "C74E92A1D8B3056F", "A03B36DDDB30C93D", "7B763100BAFA1F9A"
 EVERDEAD_SCENARIO = "9A5C83F1E4D20002"
-TESTED = {EVERDEAD: "0.2.9", FIX_MOD: "1.1.0", INFECTION: "1.4.9"}   # versions the save fix was tested with
+TESTED = {EVERDEAD: "0.2.9", FIX_MOD: "1.0.2", INFECTION: "1.4.9"}   # versions the save fix was tested with
 TESTED_GAME = "1.9.0.42"
 SAVE_REPLY = re.compile(r"World save (\d+) (running|finished|failed|none)")   # answers of the save fix mod's #savegame
 SAVE_WAIT = 60          # seconds to wait for a requested save; it normally takes under one

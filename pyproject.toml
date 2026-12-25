@@ -1,6 +1,6 @@
 [project]
 name = "reforger-panel"
-version = "0.4.30"
+version = "0.4.31"
 description = "Desktop admin panel for our Arma Reforger server (qPanel + SFTP + RCON)"
 requires-python = ">=3.12"
 dependencies = [

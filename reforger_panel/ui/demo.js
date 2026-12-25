@@ -66,7 +66,7 @@ if (/[?&]demo\b/.test(location.search)) {
   A.fresh_start_info = () => ok({ scenario: '{9A5C83F1E4D20002}Missions/ProjectOutbreakEverdead.conf', guid: '9A5C83F1E4D20002', folders: ['9A5C83F1E4D20002-ProjectOutbreakEverdead'], points, newest: new Date(Date.now() - 4.2e5).toISOString() });
   A.fresh_start_archive = () => { const n = points ? 1 : 0; points = 0; return wait({ ok: true, kept: n ? ['74.63.225.58_2000/panel/save-archive/20261225-101500-donpiloto__9A5C83F1E4D20002-ProjectOutbreakEverdead'] : [], message: n ? 'Saves moved to panel/save-archive (1 folder).' : 'There were no saves for this scenario.' }, 900); };
   // ?savefail: the save fails, ?nosavecmd: the server's mod has no save command
-  A.save_world = () => wait(/[?&]savefail\b/.test(location.search) ? { ok: false, error: 'The server reported that the save failed.' } : /[?&]nosavecmd\b/.test(location.search) ? { ok: false, unsupported: true, error: 'The server has no save command. It needs Everdead Persistence Fix 1.1.0 or newer.' } : { ok: true, message: 'World saved.' }, 2500);
+  A.save_world = () => wait(/[?&]savefail\b/.test(location.search) ? { ok: false, error: 'The server reported that the save failed.' } : /[?&]nosavecmd\b/.test(location.search) ? { ok: false, unsupported: true, error: 'The server has no save command. It needs Everdead Persistence Fix 1.0.1 or newer.' } : { ok: true, message: 'World saved.' }, 2500);
   A.features = () => ok({ ...feat });
   A.set_feature = (k, on) => { if (on === 'auto') delete feat[k]; else feat[k] = on; return ok({ message: `Everdead save checks ${on === 'auto' ? 'set to automatic' : on ? 'turned on' : 'turned off'} for the whole team.`, ...feat }); };
   A.save_health = () => {
@@ -75,14 +75,14 @@ if (/[?&]demo\b/.test(location.search)) {
     const checks = savesBad ? [
       c('bad', 'Save fix mod', 'Not in mod list', 'Everdead Persistence Fix (A03B36DDDB30C93D) isn\'t in the server\'s mod list. Without it Everdead only saves the time of day and the weather: captured bases and built structures are lost on every restart.'),
       c('warn', 'Everdead version', '0.3.0 (tested 0.2.9)', 'This mod changed since the save fix was tested with 0.2.9. It probably still works: the Save size check below shows it. If saves shrink to under 5 KB or the console shows save errors, the fix needs updating.'),
-      c('ok', 'Save fix version', '1.1.0', 'Same version the save fix was tested with (1.1.0).'),
+      c('ok', 'Save fix version', '1.0.2', 'Same version the save fix was tested with (1.0.2).'),
       c('ok', 'Infection mod version', '1.4.9', 'Same version the save fix was tested with (1.4.9).'),
       c('ok', 'Game version', '1.9.0.42', 'Same game version the fix was tested with.'),
       c('bad', 'Save size', '0.6 KB', 'The newest save is only 0.6 KB. That\'s what Everdead saves without the fix (time and weather only). With the fix working a save is around 70 KB or more. The fix isn\'t taking effect.'),
       c('ok', 'Console', 'No save errors', 'No [PERSISTENCE] errors in the current console log.')] : [
       c('ok', 'Save fix mod', 'In mod list', 'Everdead Persistence Fix is loaded, after Everdead.'),
       c('ok', 'Everdead version', '0.2.9', 'Same version the save fix was tested with (0.2.9).'),
-      c('ok', 'Save fix version', '1.1.0', 'Same version the save fix was tested with (1.1.0).'),
+      c('ok', 'Save fix version', '1.0.2', 'Same version the save fix was tested with (1.0.2).'),
       c('warn', 'Infection mod version', '1.5.0 (tested 1.4.9)', 'This mod changed since the save fix was tested with 1.4.9. It probably still works: the Save size check below shows it. If saves shrink to under 5 KB or the console shows save errors, the fix needs updating.'),
       c('ok', 'Game version', '1.9.0.42', 'Same game version the fix was tested with.'),
       points ? c('ok', 'Save size', '76 KB', 'The newest save is 76 KB, so it holds the world: bases, structures and vehicles.') : c('warn', 'Save size', 'No saves yet', 'The server hasn\'t saved this scenario yet. The first save happens about 10 minutes after start.'),
