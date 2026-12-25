@@ -157,7 +157,7 @@ class Api:
 
     @action
     def save_world(self):
-        """Ask the save fix mod (1.0.1+) to save the world now, and wait until the server says it finished."""
+        """Ask the save fix mod (1.0.3+) to save the world now, and wait until the server says it finished."""
         end = time.time() + SAVE_WAIT
         def ask(command):
             try:
@@ -179,17 +179,17 @@ class Api:
                 return _err("The server doesn't let RCON use the save command (missing permission).")
             said = " ".join(text.split())[:200]
             return _err(f"The server didn't accept the save command. It answered: \u201c{said}\u201d. "
-                        "Saving on request needs Everdead Persistence Fix 1.0.1 or newer.")
+                        "Saving on request needs Everdead Persistence Fix 1.0.3 or newer.")
 
         # The number of the last save, so an older finished one is never taken for the new one
-        text = ask("#savegame status")
+        text = ask("#cocsave status")
         if text is not None and not text.strip():
-            text = ask("#savegame status")
+            text = ask("#cocsave status")
         m = SAVE_REPLY.search(text or "")
         if not m:
             return problem(text)
         want = int(m[1]) + (m[2] != "running")
-        text = ask("#savegame")
+        text = ask("#cocsave")
         while True:
             m = SAVE_REPLY.search(text or "")
             if not m and (text is None or text.strip()):
@@ -207,7 +207,7 @@ class Api:
             if time.time() > end:
                 return _err(f"The save didn't finish within {SAVE_WAIT} seconds.") if m else problem(text)
             time.sleep(1)
-            text = ask("#savegame status")
+            text = ask("#cocsave status")
 
     @action
     def activity_qpanel(self):
@@ -483,9 +483,9 @@ class Api:
                     "The Workshop didn't answer, so Panelito couldn't check whether this mod changed since the fix was tested.")
             elif have == TESTED[mid]:
                 add("ok", f"{label} version", have, f"Same version the save fix was tested with ({TESTED[mid]}).")
-            elif mid == FIX_MOD and have == "1.0.0":
+            elif mid == FIX_MOD and have in ("1.0.0", "1.0.1", "1.0.2"):
                 add("ok", f"{label} version", have,
-                    "Saving works with this version. 1.0.1 adds the save command that Save, then restart needs."
+                    "Saving works with this version. Save, then restart needs 1.0.3."
                     + (" The server uses this pinned version." if pinned else ""))
             else:
                 add("warn", f"{label} version", f"{have} (tested {TESTED[mid]})",
@@ -1084,9 +1084,9 @@ FEATURES = f"{settings.PANEL_DIR}/features.json"           # team-wide on/off fo
 FEATURE_KEYS = {"everdead_saves": "Everdead save checks"}
 EVERDEAD, FIX_MOD, INFECTION = "C74E92A1D8B3056F", "A03B36DDDB30C93D", "7B763100BAFA1F9A"
 EVERDEAD_SCENARIO = "9A5C83F1E4D20002"
-TESTED = {EVERDEAD: "0.2.9", FIX_MOD: "1.0.2", INFECTION: "1.4.9"}   # versions the save fix was tested with
+TESTED = {EVERDEAD: "0.2.9", FIX_MOD: "1.0.3", INFECTION: "1.4.9"}   # versions the save fix was tested with
 TESTED_GAME = "1.9.0.42"
-SAVE_REPLY = re.compile(r"World save (\d+) (running|finished|failed|none)")   # answers of the save fix mod's #savegame
+SAVE_REPLY = re.compile(r"World save (\d+) (running|finished|failed|none)")   # answers of the save fix mod's #cocsave
 SAVE_WAIT = 60          # seconds to wait for a requested save; it normally takes under one
 SMALL_SAVE = 5_000      # bytes: Everdead's own saves (time and weather only) are under 1 KB, working ones ~76 KB
 LOCAL_NOTES = settings.LOCAL_DIR / "notes.json"
