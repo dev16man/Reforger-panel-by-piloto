@@ -66,7 +66,7 @@ if (/[?&]demo\b/.test(location.search)) {
   A.fresh_start_info = () => ok({ scenario: '{9A5C83F1E4D20002}Missions/ProjectOutbreakEverdead.conf', guid: '9A5C83F1E4D20002', folders: ['9A5C83F1E4D20002-ProjectOutbreakEverdead'], points, newest: new Date(Date.now() - 4.2e5).toISOString() });
   A.fresh_start_archive = () => { const n = points ? 1 : 0; points = 0; return wait({ ok: true, kept: n ? ['74.63.225.58_2000/panel/save-archive/20261225-101500-donpiloto__9A5C83F1E4D20002-ProjectOutbreakEverdead'] : [], message: n ? 'Saves moved to panel/save-archive (1 folder).' : 'There were no saves for this scenario.' }, 900); };
   // ?savefail: the save fails, ?nosavecmd: the server's mod has no save command
-  A.save_world = () => wait(/[?&]savefail\b/.test(location.search) ? { ok: false, error: 'The server reported that the save failed.' } : /[?&]nosavecmd\b/.test(location.search) ? { ok: false, unsupported: true, error: 'The server has no save command. It needs Everdead Persistence Fix 1.0.1 or newer.' } : { ok: true, message: 'World saved.' }, 2500);
+  A.save_world = () => wait(/[?&]savefail\b/.test(location.search) ? { ok: false, error: 'The server reported that the save failed.' } : /[?&]nosavecmd\b/.test(location.search) ? { ok: false, error: 'The server didn\'t accept the save command. It answered: “Unknown command”. Saving on request needs Everdead Persistence Fix 1.0.1 or newer.' } : { ok: true, message: 'World saved.' }, 2500);
   A.features = () => ok({ ...feat });
   A.set_feature = (k, on) => { if (on === 'auto') delete feat[k]; else feat[k] = on; return ok({ message: `Everdead save checks ${on === 'auto' ? 'set to automatic' : on ? 'turned on' : 'turned off'} for the whole team.`, ...feat }); };
   A.save_health = () => {

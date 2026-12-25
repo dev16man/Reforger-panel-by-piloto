@@ -166,31 +166,46 @@ class Api:
                 raise
             except RuntimeError:
                 return None
-        text = ask("#savegame")
-        first = None
-        while True:
+        def problem(text):
+            """Why this answer isn't a save report. Quotes the server, so a surprise can be understood."""
             if text is None:
                 return _err("The server stopped answering over RCON, so the save couldn't be confirmed.")
-            m = SAVE_REPLY.search(text)
-            if not m:
-                why = re.search(r"World save unavailable: (.+)", text)
-                if why:
-                    return _err(f"The server can't save right now: {why[1].strip()}.")
-                if "missing permission" in text.lower():
-                    return _err("RCON isn't allowed to save: the server config gives it monitor rights, and saving needs admin rights.")
-                return _err("The server has no save command. It needs Everdead Persistence Fix 1.0.1 or newer.",
-                            unsupported=True)
-            number, state = int(m[1]), m[2]
-            first = number if first is None else first
-            if number < first or state == "none":
-                return _err("The server restarted before the save finished.")
-            if state == "finished":
-                self._record("world-save")
-                return _ok(message="World saved.")
-            if state == "failed":
-                return _err("The server reported that the save failed.")
+            if not text.strip():
+                return _err("The server gave no answer to the save command, so the save couldn't be confirmed.")
+            why = re.search(r"World save unavailable: (.+)", text)
+            if why:
+                return _err(f"The server can't save right now: {why[1].strip()}.")
+            if "missing permission" in text.lower():
+                return _err("The server doesn't let RCON use the save command (missing permission).")
+            said = " ".join(text.split())[:200]
+            return _err(f"The server didn't accept the save command. It answered: \u201c{said}\u201d. "
+                        "Saving on request needs Everdead Persistence Fix 1.0.1 or newer.")
+
+        # The number of the last save, so an older finished one is never taken for the new one
+        text = ask("#savegame status")
+        if text is not None and not text.strip():
+            text = ask("#savegame status")
+        m = SAVE_REPLY.search(text or "")
+        if not m:
+            return problem(text)
+        want = int(m[1]) + (m[2] != "running")
+        text = ask("#savegame")
+        while True:
+            m = SAVE_REPLY.search(text or "")
+            if not m and (text is None or text.strip()):
+                return problem(text)
+            # An empty answer can happen while the server is busy saving: just ask again
+            if m:
+                number, state = int(m[1]), m[2]
+                if number < want - 1 or (state == "none" and want > 1):
+                    return _err("The server restarted before the save finished.")
+                if number >= want and state == "finished":
+                    self._record("world-save")
+                    return _ok(message="World saved.")
+                if number >= want and state == "failed":
+                    return _err("The server reported that the save failed.")
             if time.time() > end:
-                return _err(f"The save didn't finish within {SAVE_WAIT} seconds.")
+                return _err(f"The save didn't finish within {SAVE_WAIT} seconds.") if m else problem(text)
             time.sleep(1)
             text = ask("#savegame status")
 

@@ -243,7 +243,7 @@ function phaseTick(){const p=S.phase;if(!p||p.kind==='saving')return;const up=on
  if(!up&&!p.down){p.down=true;p.downAt=Date.now()}
  if(p.kind==='fresh'){freshTick(p,up);return}
  if(p.kind==='stop'&&p.down){S.phase=null;toast('Server stopped.');return}
- if(p.kind!=='stop'&&p.down&&up){S.phase=null;S.noSaveCmd=false;S.savesAt=0;toast('Server is back online.');S.qp=null;qpStatus();return}
+ if(p.kind!=='stop'&&p.down&&up){S.phase=null;S.savesAt=0;toast('Server is back online.');S.qp=null;qpStatus();return}
  if(p.kind==='start'&&up&&el>20){S.phase=null;toast('Server is online.');return}
  p.label=p.kind==='stop'?'Stopping':!p.down?(p.kind==='start'?'Starting':'Restarting'):'Starting up';
  if(el>900){S.phase=null;toast('The server took longer than 15 minutes. Check the console or qPanel.',{k:'bad'})}}
@@ -272,10 +272,10 @@ function power(){
  return `<div class="deck" role="group" aria-label="Server power">${on?'':b('go','startSrv','play','Start','Start the server.')}${b('re','restartDlg','restart','Restart','Restart the server: save first, restart right away or start a fresh campaign. You choose in the next step.')}${b('stop','stopDlg','stop','Stop','Stop the server until someone starts it again. Asks for confirmation first.')}</div>${on?'':'<div class="pmeta mut">Not answering: it may be stopped, starting or stuck.</div>'}`}
 async function srvCmd(what,saved){const r=await call('server_command',what);if(r.ok){S.phase={kind:what,saved,t0:Date.now(),down:false,label:what==='stop'?'Stopping':what==='start'?'Starting':'Restarting'};paint(true);toast(r.message)}return r.ok}
 /* Save, then restart: the restart is only sent once the server says the save finished */
-const canSave=()=>online()&&!S.noSaveCmd&&!(S.saves&&S.saves.enabled===false);
+const canSave=()=>online()&&!(S.saves&&S.saves.enabled===false);
 async function saveRestart(){if(S.phase)return;S.phase={kind:'saving',t0:Date.now(),down:false,label:'Saving the world'};paint(true);
  const r=await api('save_world');
- if(!r.ok){S.phase=null;paint(true);if(r.needs_person){showGate(r.error);return}if(r.unsupported)S.noSaveCmd=true;
+ if(!r.ok){S.phase=null;paint(true);if(r.needs_person){showGate(r.error);return}
   modal(`<header><span class="mi warn">${ic('alert',20)}</span><div><h2>The world wasn't saved</h2><div class="mut sm">${esc(r.error)} The server was not restarted.<br><br>If you restart anyway, you go back to the newest save. The server also saves on a timer and whenever a base is captured.</div></div></header>
  <footer><button class="btn gh" data-a="closeModal">Cancel</button><button class="btn dan solid" data-a="doRestart">Restart without saving</button></footer>`);return}
  toast(r.message);if(!await srvCmd('restart',true)){S.phase=null;paint(true)}}
@@ -950,14 +950,14 @@ function palItems(){const q=S.pal.q.trim().toLowerCase();const A=[];navItems().f
 function palR(){const it=palItems();S.pal.items=it;S.pal.i=Math.min(S.pal.i,Math.max(0,it.length-1));let g='',h='';it.forEach((x,i)=>{if(x.g!==g){g=x.g;h+=`<div class="palg">${g}</div>`}h+=`<button class="palo ${i===S.pal.i?'on':''}" role="option" aria-selected="${i===S.pal.i}" data-a="palRun" data-v="${i}">${x.av?av(x.av,24):ic(x.i,17)}${esc(x.l)}${x.sub?`<small>${esc(x.sub)}</small>`:''}</button>`});$('#palr').innerHTML=h||'<div class="empty">No results.</div>';$('#palr .palo.on')?.scrollIntoView({block:'nearest'})}
 /* Restart popup: one choice per way to restart. Fresh start opens its warning and needs the box ticked */
 function restartDlg(){if(S.phase){toast('The server is already busy: '+S.phase.label.toLowerCase()+'.');return}
- closeDrawer();const d=S.mods?modDiff().length:0,on=online(),sv=S.saves||{},save=canSave(),nocmd=on&&S.noSaveCmd&&sv.enabled!==false;
- const opt=(k,icon,l,txt,o={})=>`<label class="ropt r-${k}${o.off?' off':''}"${o.tip?` title="${o.tip}"`:''}><input type="radio" name="rs" value="${k}" data-ch="rsPick"${o.on?' checked':''}${o.off?' disabled':''}><span class="ropt-i">${ic(icon,20)}</span><span class="ropt-t"><b>${l}${o.tag?`<em>${o.tag}</em>`:''}</b><span>${txt}</span></span><span class="ropt-d" aria-hidden="true"></span></label>`;
+ closeDrawer();const d=S.mods?modDiff().length:0,on=online(),sv=S.saves||{},save=canSave();
+ const opt=(k,icon,l,txt,o={})=>`<label class="ropt r-${k}"${o.tip?` title="${o.tip}"`:''}><input type="radio" name="rs" value="${k}" data-ch="rsPick"${o.on?' checked':''}><span class="ropt-i">${ic(icon,20)}</span><span class="ropt-t"><b>${l}${o.tag?`<em>${o.tag}</em>`:''}</b><span>${txt}</span></span><span class="ropt-d" aria-hidden="true"></span></label>`;
  const back=sv.newest?`the newest save (<span data-live="savenew">${esc(ago(sv.newest))}</span>)`:'the newest save';
  modal(`<header><span class="mi rose">${ic('restart',20)}</span><div><h2>Restart the server</h2><div class="mut sm">${on?'<b data-live="players"></b> players online will be disconnected.':'The server isn\'t answering right now.'}</div></div></header>
  <div class="bdy rs">${d?`<div class="rsnote">${ic('alert',16)}<span>${d} mod change${d>1?'s are':' is'} not applied yet and won't be included.</span></div>`:''}
   <div class="ropts" role="radiogroup" aria-label="How to restart">
-  ${save||nocmd?opt('save','save','Save, then restart',nocmd?'Not available: the server has no save command yet.':'Keeps all progress. If the save fails, nothing restarts.',{on:save,off:nocmd,tag:save?'Recommended':'',tip:'Asks the server to save the world and restarts it once the save is confirmed.'}):''}
-  ${opt('now','bolt',save||nocmd?'Restart without saving':'Restart',`Goes back to ${back}.`,{on:!save,tip:'Sends the restart right away.'})}
+  ${save?opt('save','save','Save, then restart','Keeps all progress. If the save fails, nothing restarts.',{on:true,tag:'Recommended',tip:'Asks the server to save the world and restarts it once the save is confirmed.'}):''}
+  ${opt('now','bolt',save?'Restart without saving':'Restart',`Goes back to ${back}.`,{on:!save,tip:'Sends the restart right away.'})}
   ${isMod()?opt('fresh','undo','Fresh start','Begins a brand-new campaign. The current saves are archived.',{tip:'Stops the server, waits for its last save, moves this scenario\'s saves to panel/save-archive and starts it again.'}):''}</div>
   <div class="rsfresh" id="rsfresh" hidden></div></div>
  <footer><button class="btn gh" data-a="closeModal">Cancel</button><button class="btn pri" data-a="rsGo" id="rsgo"></button></footer>`);rsSync();paint()}

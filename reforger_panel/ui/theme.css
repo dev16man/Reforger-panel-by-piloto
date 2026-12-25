@@ -124,7 +124,6 @@ html[data-density=compact] .att li{padding-top:7px;padding-bottom:7px}
 .ropt:has(:checked){border-color:var(--c);background:color-mix(in srgb,var(--c) 10%,transparent);box-shadow:0 0 0 1px var(--c)}
 .ropt:has(:checked) .ropt-d{border:5px solid var(--c)}
 .ropt:has(:focus-visible){outline:2px solid var(--ink);outline-offset:2px}
-.ropt.off{cursor:default;opacity:.55}.ropt.off:hover{border-color:var(--ln2)}
 .mdl .bdy.rs{gap:10px}.rsnote{display:flex;gap:9px;align-items:center;font-size:13px;color:var(--mut)}.rsnote svg{color:var(--warn);flex:none}
 .rsfresh{display:grid;gap:7px;padding:13px 15px;border-left:3px solid var(--bad);border-radius:min(var(--r,8px),8px);background:var(--badw);font-size:13.5px;line-height:1.45}.rsfresh[hidden]{display:none}
 .rsfresh>b{display:flex;align-items:center;gap:8px;font-size:14px}.rsfresh>b svg{color:var(--bad)}
