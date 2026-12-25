@@ -415,10 +415,6 @@ details .diff{margin-top:8px}
 .svn{font-weight:600;white-space:nowrap}
 .svs{margin-left:auto;font-size:13px;color:var(--mut);text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .svs.warn{color:var(--warn)}.svs.bad{color:color-mix(in srgb,var(--bad) 80%,var(--ink))}
-.pw-sep{width:1px;align-self:stretch;margin:6px 4px;background:var(--ln2)}
-.btn.pw-fresh{background:color-mix(in srgb,var(--bg3) 60%,transparent);border-color:color-mix(in srgb,var(--bad) 50%,transparent);color:color-mix(in srgb,var(--bad) 75%,var(--ink));font-weight:600;backdrop-filter:blur(6px)}
-.btn.pw-fresh:hover{background:var(--badw);border-color:var(--bad)}
-.btn.pw-fresh svg{stroke-width:2.2}
 .fwarn{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border-radius:12px;background:var(--badw);border:1px solid color-mix(in srgb,var(--bad) 45%,transparent);color:color-mix(in srgb,var(--bad) 80%,var(--ink))}
 .fwarn>svg{flex:0 0 auto;margin-top:1px}
 .fwarn>div{display:flex;flex-direction:column;gap:3px}

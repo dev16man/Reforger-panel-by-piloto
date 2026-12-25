@@ -106,12 +106,22 @@ html[data-density=compact] .att li{padding-top:7px;padding-bottom:7px}
 /* Overview: give Needs attention more room next to the chart */
 @media(min-width:1181px){.ovg:not(.ovb){grid-template-columns:minmax(0,3fr) minmax(340px,2fr)}}
 /* Server power buttons: green start, amber restart, red stop */
-.btn.pw{--c:var(--ok);background:var(--c);border-color:var(--c);color:#0b0b0e;font-weight:700;box-shadow:0 2px 14px color-mix(in srgb,var(--c) 40%,transparent)}
-.btn.pw:hover{background:color-mix(in srgb,var(--c) 85%,#fff);border-color:color-mix(in srgb,var(--c) 85%,#fff)}
-.btn.pw svg{stroke-width:2.4}
-.btn.pw-re{--c:var(--warn)}
-.btn.pw-stop{--c:color-mix(in srgb,var(--bad) 78%,#000);color:#fff}
-html[data-density=compact] .btn.pw{padding:0 16px;min-height:36px}
+/* power deck: one machined strip, a key per action. Colour sits in the icon and the lit edge, and fills only on hover */
+.deck{display:flex;max-width:100%;border:1px solid var(--ln2);border-radius:var(--r,12px);overflow:hidden;background:linear-gradient(color-mix(in srgb,var(--s2) 94%,var(--ink)),var(--s1));box-shadow:0 1px 0 color-mix(in srgb,var(--ink) 9%,transparent) inset,0 10px 26px -12px #000a}
+.pk{--c:var(--ok);position:relative;display:flex;align-items:center;gap:11px;min-height:58px;padding:0 20px 0 15px;border:0;border-left:1px solid var(--ln);background:none;color:var(--ink);text-align:left;white-space:nowrap;cursor:pointer;transition:background .14s}
+.pk:first-child{border-left:0}
+.pk::after{content:'';position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--c);opacity:.6;transition:height .14s,opacity .14s}
+.pk-i{display:grid;color:var(--c)}.pk-i svg{stroke-width:2.2}
+.pk-t{display:grid;line-height:1.2}.pk-t b{font-size:14.5px;font-weight:600}.pk-t small{font-size:12px;color:var(--mut);margin-top:2px}
+.pk-re{--c:var(--warn)}.pk-stop{--c:var(--bad)}.pk-fresh{--c:var(--info)}
+.pk:hover:not(:disabled){background:color-mix(in srgb,var(--c) 17%,transparent)}
+.pk:hover:not(:disabled)::after{height:3px;opacity:1}
+.pk:active:not(:disabled){background:color-mix(in srgb,var(--c) 26%,transparent)}
+.pk:focus-visible{outline:2px solid var(--c);outline-offset:-3px}
+.pk:disabled{cursor:default}.pk:disabled .pk-i,.pk:disabled b{color:var(--dim)}.pk:disabled small{color:var(--dim)}.pk:disabled::after{opacity:0}
+html[data-density=compact] .pk{min-height:46px;padding:0 15px 0 12px;gap:9px}
+html[data-density=compact] .pk-t b{font-size:13.5px}html[data-density=compact] .pk-t small{font-size:11.5px;margin-top:0}
+@media(max-width:700px){.power{width:100%}.deck{display:grid;grid-template-columns:1fr 1fr;width:100%}.pk:nth-child(odd){border-left:0}.pk:nth-child(n+3){border-top:1px solid var(--ln)}}
 /* Draw form controls and scrollbars ourselves so Windows high contrast can't restyle them */
 ::-webkit-scrollbar{width:11px;height:11px;background:transparent}
 ::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}

@@ -92,7 +92,7 @@ const thumb=(m,s=42,r=10)=>{const[a,b,g]=modCol(m.id||m.modId);return `<span cla
 
 /* ================= api ================= */
 let API=null;
-const RECORDED=new Set(['kick','ban','unban','rcon_command','apply_mods','save_presets','config_save','config_new_password','save_file','file_new','file_rename','file_delete','file_upload','trash_restore','server_command','owner_add','owner_remove','owner_set_group','owner_set_active','owner_set_identity','owner_remove_admin_id','owner_rotate']);
+const RECORDED=new Set(['kick','ban','unban','rcon_command','apply_mods','save_presets','config_save','config_new_password','save_file','file_new','file_rename','file_delete','file_upload','trash_restore','server_command','save_world','owner_add','owner_remove','owner_set_group','owner_set_active','owner_set_identity','owner_remove_admin_id','owner_rotate']);
 async function api(name,...a){let r;try{r=await API[name](...a)||{ok:false,error:'No answer'}}catch(e){r={ok:false,error:String(e&&e.message||e)}}if(r.ok&&RECORDED.has(name))setTimeout(pollAudit,150);return r}
 async function call(name,...a){const r=await api(name,...a);if(!r.ok){if(r.needs_person)showGate(r.error);else toast(r.error,{k:'bad'})}return r}
 
@@ -163,7 +163,7 @@ const LIVE={
  alerts:()=>String(S.alerts.filter(a=>!S.dismissed.has(a.id)).length),
  cwarn:()=>String(S.lines.filter(l=>l.k==='warn').length),cerr:()=>String(S.lines.filter(l=>l.k==='err').length),
  'cnt-all':()=>String(S.lines.length),'cnt-warn':()=>String(S.lines.filter(l=>l.k==='warn'||l.k==='err').length),'cnt-join':()=>String(S.lines.filter(l=>l.k==='join').length),'cnt-rcon':()=>String(S.lines.filter(l=>l.k==='rcon'||l.k==='cmd').length),
- logfile:()=>S.consoleFile||'waiting for the log…',
+ savenew:()=>ago((S.saves||{}).newest),logfile:()=>S.consoleFile||'waiting for the log…',
 };
 function paint(force){
  $$('[data-live]').forEach(el=>{const f=LIVE[el.dataset.live];if(!f)return;const v=f();if(el.textContent!==v){el.textContent=v;if(el.dataset.live==='srvname')el.title=v}});
@@ -207,17 +207,17 @@ function pill(){if(S.phase)return `<span class="chip warn">${ic('restart',13,'sp
 const spark=a=>{const mn=Math.min(...a),mx=Math.max(...a),r=mx-mn||1,w=120,h=42;const p=a.map((v,i)=>`${(i*w/(a.length-1)).toFixed(1)},${(h-3-(v-mn)/r*(h-10)).toFixed(1)}`).join(' ');return `<polygon points="0,${h} ${p} ${w},${h}" fill="currentColor" opacity=".13"/><polyline points="${p}" fill="none" stroke="currentColor" stroke-width="1.7" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>`};
 
 /* ================= Everdead save checks (mod-specific, team toggle in Panelito features) ================= */
-const SAVE_TXT={ok:'Saving the world',warn:'Check the warnings',bad:'Progress is not being saved'};
+const SAVE_TXT={ok:'World saves are working',warn:'Check the warnings',bad:'Progress is not being saved'};
 const SAVE_TIP={ok:'Captured bases, built structures and vehicles are in the saves, so they survive restarts and crashes.',
  warn:'Saving works, but something changed since the save fix was tested. Hover each row for details.',
  bad:'Restarts will lose captured bases and structures. Hover each row for details.'};
 function savesHTML(){const v=S.saves;
- const head=`<div class="row between g8"><h2 title="Checks that the Everdead Persistence Fix is doing its job. Runs every 10 minutes while the overview is open.">Saves</h2>${v&&v.enabled&&v.status?`<span class="chip ${v.status}" title="${esc(SAVE_TIP[v.status])}">${v.status==='ok'?'<span class="dot"></span>':ic('alert',13)}${SAVE_TXT[v.status]}</span>`:''}</div>`;
+ const head=`<div class="row between g8"><h2 title="Checks that the Everdead Persistence Fix is doing its job. Runs every 3 minutes while the overview is open, and after a restart.">Saves</h2>${v&&v.enabled&&v.status?`<span class="chip ${v.status}" title="${esc(SAVE_TIP[v.status])}">${v.status==='ok'?'<span class="dot"></span>':ic('alert',13)}${SAVE_TXT[v.status]}</span>`:''}</div>`;
  if(!v)return head+`<div class="dim sm" style="margin-top:10px">Checking the saves…</div>`;
  if(v.error)return head+`<div class="mut sm" style="margin-top:10px">${esc(v.error)}</div><div class="row g8" style="margin-top:12px"><button class="btn sm gh" data-a="savesCheck">${ic('restart',14)}Check again</button></div>`;
  const rows=v.checks.map(c=>`<li class="svr" title="${esc(c.tip)}"><span class="dot" style="color:var(--${c.k==='ok'?'ok':c.k==='warn'?'warn':'bad'})"></span><span class="svn">${esc(c.name)}</span><span class="svs ${c.k}">${esc(c.st)}</span></li>`).join('');
- const nw=v.newest?`${v.points} save point${v.points===1?'':'s'} · newest ${esc(ago(v.newest))}`:'No saves yet';
- return head+`<ul class="plain svl">${rows}</ul><div class="row between wrap g8" style="margin-top:12px"><span class="dim sm" title="Save points are kept on the server in profile/.save/game. The server saves every 10 minutes.">${nw}</span><span class="row g8"><button class="btn sm gh" data-a="savesCheck" title="Run the checks again now, including a fresh look at the Workshop versions.">${ic('restart',14)}Check again</button><button class="btn sm gh" data-a="featDlg" title="Turn these Everdead-specific checks on or off for the whole team." aria-label="Save check settings">${ic('sliders',14)}</button></span></div>`}
+ const nw=v.newest?`${v.points} save point${v.points===1?'':'s'} · newest <span data-live="savenew">${esc(ago(v.newest))}</span>`:'No saves yet';
+ return head+`<ul class="plain svl">${rows}</ul><div class="row between wrap g8" style="margin-top:12px"><span class="dim sm" title="Save points are kept on the server in profile/.save/game. ${v.interval===0?'Timed saves are turned off in the server config.':`The server saves every ${v.interval||10} minutes.`} Change it under Server config.">${nw}</span><span class="row g8"><button class="btn sm gh" data-a="savesCheck" title="Run the checks again now, including a fresh look at the Workshop versions.">${ic('restart',14)}Check again</button><button class="btn sm gh" data-a="featDlg" title="Turn these Everdead-specific checks on or off for the whole team." aria-label="Save check settings">${ic('sliders',14)}</button></span></div>`}
 async function loadSaves(fresh){if(!isMod()||S.busy.sv)return;S.busy.sv=1;const r=await api('save_health',!!fresh);S.busy.sv=0;S.savesAt=Date.now();
  S.saves=r.ok?r:{enabled:true,status:'warn',checks:[],error:r.error||'Couldn\'t run the checks.'};buildAlerts();
  if(S.view==='overview'){const c=$('#savec');if(c&&S.saves.enabled)c.innerHTML=savesHTML();else if(!!c!==!!S.saves.enabled)render()}}
@@ -227,7 +227,7 @@ function every(ms,f){f();return setInterval(f,ms)}
 async function pollDash(){if(S.busy.dash)return;S.busy.dash=1;const r=await api('dashboard');S.busy.dash=0;if(!r.ok)return;
  S.a2s=r.a2s||{};S.peak=r.peak;S.sftp=r.sftp||{};S.sftpAt=Date.now();S.live.push([Date.now()/1e3,online()?S.a2s.players:null]);if(S.live.length>180)S.live.shift();
  phaseTick();paint();if(S.view==='overview'&&S.range==='live')drawChart();
- if(S.view==='overview'&&isMod()&&(!S.savesAt||Date.now()-S.savesAt>600e3))loadSaves()}
+ if(S.view==='overview'&&isMod()&&(!S.savesAt||Date.now()-S.savesAt>180e3))loadSaves()}
 async function pollPlayers(){if(S.busy.pl||!S.me)return;S.busy.pl=1;const r=await api('players');S.busy.pl=0;
  if(!r.ok){if(r.needs_person)showGate(r.error);return}S.players=r.rows;S.playersAt=Date.now();for(const id of [...S.sel])if(!S.players.find(p=>p.id===id))S.sel.delete(id);
  if(S.view==='overview'){const o=$('#ovpl');if(o){const h=ovPlayersHTML();if(o.dataset.h!==h){o.dataset.h=h;o.innerHTML=h}}}if(S.view==='players'&&S.pTab==='online'){const b=$('#pbody');if(b)b.innerHTML=pRows();const bk=$('#bulk');if(bk)bk.innerHTML=bulk()}buildAlerts();paint()}
@@ -237,15 +237,15 @@ async function pollPresence(){if(!isMod())return;const[p,l]=await Promise.all([a
 setInterval(()=>{paint();if(S.view==='players'&&S.pTab==='online')$$('[data-sess]').forEach(td=>{const p=S.players.find(x=>x.id===td.dataset.sess);if(p)td.textContent=dur(p.session+(Date.now()-S.playersAt)/1e3)})},1000);
 
 /* restart / stop / start: follow the server through the public status */
-function phaseTick(){const p=S.phase;if(!p)return;const up=online();const el=(Date.now()-p.t0)/1e3;
+function phaseTick(){const p=S.phase;if(!p||p.kind==='saving')return;const up=online();const el=(Date.now()-p.t0)/1e3;
  if(!up&&!p.down){p.down=true;p.downAt=Date.now()}
  if(p.kind==='fresh'){freshTick(p,up);return}
  if(p.kind==='stop'&&p.down){S.phase=null;toast('Server stopped.');return}
- if(p.kind!=='stop'&&p.down&&up){S.phase=null;toast('Server is back online.');S.qp=null;qpStatus();return}
+ if(p.kind!=='stop'&&p.down&&up){S.phase=null;S.noSaveCmd=false;S.savesAt=0;toast('Server is back online.');S.qp=null;qpStatus();return}
  if(p.kind==='start'&&up&&el>20){S.phase=null;toast('Server is online.');return}
  p.label=p.kind==='stop'?'Stopping':!p.down?(p.kind==='start'?'Starting':'Restarting'):'Starting up';
  if(el>900){S.phase=null;toast('The server took longer than 15 minutes. Check the console or qPanel.',{k:'bad'})}}
-const powerKey=()=>(S.phase?S.phase.kind+(S.phase.down?1:0)+(S.phase.archived?1:0)+(S.phase.started?1:0)+(S.phase.label||''):online()?'up':'down')+(S.me&&S.me.can_control?'c':'')+(isMod()?'m':'');
+const powerKey=()=>(S.phase?S.phase.kind+(S.phase.down?1:0)+(S.phase.archived?1:0)+(S.phase.started?1:0)+(S.phase.label||''):online()?'up':'down')+(S.me&&S.me.can_control?'c':'')+(isMod()?'m':'')+(canSave()?'s':'');
 /* Fresh start: stop, wait for the shutdown save to finish, move the scenario's saves to panel/save-archive, start */
 const FRESH_WAIT=25;   // seconds after the server stops answering, so its shutdown save is written before the move
 async function freshTick(p,up){const el=(Date.now()-p.t0)/1e3;
@@ -262,11 +262,21 @@ async function freshTick(p,up){const el=(Date.now()-p.t0)/1e3;
 function power(){
  if(!S.me||!S.me.can_control)return `<div class="pmeta mut">Your qPanel account can't start or stop the server.</div>`;
  if(S.phase){const steps=S.phase.kind==='stop'?[['Sent to qPanel',1],['Server stopping',S.phase.down?1:0]]:[['Sent to qPanel',1],[S.phase.kind==='start'?'Server starting':'Server stopping',S.phase.down||S.phase.kind==='start'?1:0],['Loading the world',0]];
+  if(S.phase.kind==='saving'){steps.length=0;steps.push(['Saving the world',0],['Restart sent to qPanel',0],['Server stopping',0],['Loading the world',0])}
+  else if(S.phase.saved)steps.unshift(['World saved',1]);
   if(S.phase.kind==='fresh'){const f=S.phase;steps.length=0;steps.push(['Stop sent to qPanel',1],['Server stopping',f.down?1:0],['Saves moved to panel/save-archive',f.archived?1:0],['Server starting',f.started?1:0],['Loading the world',0])}
-  const cur=steps.findIndex(s=>!s[1]);return `<div class="pbox"><b>${S.phase.kind==='fresh'?'Fresh start · '+esc(S.phase.label):esc(S.phase.label)+' the server'}</b><div class="steps">${steps.map((s,i)=>`<div class="${s[1]?'done':i===cur?'cur':''}">${s[1]?ic('check',16):i===cur?ic('restart',16,'spin'):ic('clock',16)}${s[0]}</div>`).join('')}</div><div class="dim sm">Followed live through the public server status.</div></div>`}
- const fresh=isMod()?`<span class="pw-sep" aria-hidden="true"></span><button class="btn lg pw-fresh" data-a="freshDlg" title="Restart with a brand-new campaign. The current scenario's saves are moved to an archive folder, so captured bases, structures and vehicles all start over. Asks for confirmation first.">${ic('undo')}Fresh start…</button>`:'';
- return online()?`<button class="btn lg pw pw-re" data-a="restartDlg">${ic('restart')}Restart</button><button class="btn lg pw pw-stop" data-a="stopDlg">${ic('stop')}Stop</button>${fresh}`:`<button class="btn lg pw pw-go" data-a="startSrv">${ic('play')}Start</button><button class="btn lg pw pw-re" data-a="restartDlg">${ic('restart')}Restart</button>${fresh}<div class="pmeta mut">Not answering: it may be stopped, starting or stuck.</div>`}
-async function srvCmd(what){const r=await call('server_command',what);if(r.ok){S.phase={kind:what,t0:Date.now(),down:false,label:what==='stop'?'Stopping':what==='start'?'Starting':'Restarting'};paint(true);toast(r.message)}}
+  const cur=steps.findIndex(s=>!s[1]);return `<div class="pbox"><b>${S.phase.kind==='fresh'?'Fresh start · '+esc(S.phase.label):S.phase.kind==='saving'?'Saving the world before the restart':esc(S.phase.label)+' the server'}</b><div class="steps">${steps.map((s,i)=>`<div class="${s[1]?'done':i===cur?'cur':''}">${s[1]?ic('check',16):i===cur?ic('restart',16,'spin'):ic('clock',16)}${s[0]}</div>`).join('')}</div><div class="dim sm">Followed live through the public server status.</div></div>`}
+ const on=online(),b=(k,a,icon,l,s,tip,off)=>`<button class="pk pk-${k}" data-a="${a}" title="${tip}"${off?' disabled':''}><span class="pk-i">${ic(icon,19)}</span><span class="pk-t"><b>${l}</b><small>${s}</small></span></button>`;
+ return `<div class="deck" role="group" aria-label="Server power">${b('go','startSrv','play','Start',on?'Already running':'Bring it online',on?'The server is already running.':'Start the server.',on)}${b('re','restartDlg','restart','Restart',canSave()?'Can save first':'Stop and start','Restart the server. Asks for confirmation first.')}${b('stop','stopDlg','stop','Stop','Stays off','Stop the server until someone starts it again. Asks for confirmation first.')}${isMod()?b('fresh','freshDlg','undo','Fresh start','New campaign',"Restart with a brand-new campaign. The current scenario's saves are moved to an archive folder, so captured bases, structures and vehicles all start over. Asks for confirmation first."):''}</div>${on?'':'<div class="pmeta mut">Not answering: it may be stopped, starting or stuck.</div>'}`}
+async function srvCmd(what,saved){const r=await call('server_command',what);if(r.ok){S.phase={kind:what,saved,t0:Date.now(),down:false,label:what==='stop'?'Stopping':what==='start'?'Starting':'Restarting'};paint(true);toast(r.message)}return r.ok}
+/* Save, then restart: the restart is only sent once the server says the save finished */
+const canSave=()=>online()&&!S.noSaveCmd&&!(S.saves&&S.saves.enabled===false);
+async function saveRestart(){if(S.phase)return;S.phase={kind:'saving',t0:Date.now(),down:false,label:'Saving the world'};paint(true);
+ const r=await api('save_world');
+ if(!r.ok){S.phase=null;paint(true);if(r.needs_person){showGate(r.error);return}if(r.unsupported)S.noSaveCmd=true;
+  modal(`<header><span class="mi warn">${ic('alert',20)}</span><div><h2>The world wasn't saved</h2><div class="mut sm">${esc(r.error)} The server was not restarted.<br><br>If you restart anyway, you go back to the newest save. The server also saves on a timer and whenever a base is captured.</div></div></header>
+ <footer><button class="btn gh" data-a="closeModal">Cancel</button><button class="btn dan solid" data-a="doRestart">Restart without saving</button></footer>`);return}
+ toast(r.message);if(!await srvCmd('restart',true)){S.phase=null;paint(true)}}
 async function qpStatus(quiet){if(S.busy.qp)return;S.busy.qp=1;const r=quiet?await api('qpanel_status'):await call('qpanel_status');S.busy.qp=0;if(!r.ok&&!r.needs_person)S.qpDown=S.qpDown||Date.now();else S.qpDown=0;if(r.ok){S.qp=r;S.qpAt=Date.now();const c=cpuPlan(),m=memPlan();S.cpuH=S.cpuH||[];S.memH=S.memH||[];if(c!=null){S.cpuH.push(c);S.cpuPk=Math.max(S.cpuPk||0,c)}if(m!=null){S.memH.push(m);S.memPk=Math.max(S.memPk||0,+r.memory_bytes)}S.cpuH=S.cpuH.slice(-60);S.memH=S.memH.slice(-60);if(!S.hostAt||Date.now()-S.hostAt>15e3){S.hostAt=Date.now();api('host_stats').then(h=>{if(h&&h.ok){S.host=h;paint()}})}paint()}else if(r.needs_person)showGate(r.error)}
 /* qPanel's CPU and memory % are shares of the whole host machine; show them against this server's plan instead */
 const qspec=()=>(S.qp&&S.qp.specs)||{};
@@ -828,9 +838,9 @@ function rmDlg(id,name){modal(`<header><span class="mi bad">${ic('trash',20)}</s
 
 /* ================= AUDIT ================= */
 const AK={all:'Everything',server:'Server',players:'Players',files:'Files, config & mods',team:'Team'};
-const kindOf=a=>{const x=(a.action||'').toLowerCase();return /start|stop|restart|rcon/.test(x)?'server':/kick|ban|unban/.test(x)?'players':/save|mods|config|preset|lock|password|file|folder|rename|delete|upload|restore/.test(x)?'files':/person|group|identity|suspend|activate|admin/.test(x)?'team':'server'};
+const kindOf=a=>{const x=(a.action||'').toLowerCase();return /start|stop|restart|rcon|world/.test(x)?'server':/kick|ban|unban/.test(x)?'players':/save|mods|config|preset|lock|password|file|folder|rename|delete|upload|restore/.test(x)?'files':/person|group|identity|suspend|activate|admin/.test(x)?'team':'server'};
 const KIC={server:['restart','rose'],players:['ban','warn'],files:['file','ok'],team:['shield','dusk']};
-const actText=(a,short)=>{const x=(a.action||'').toLowerCase(),s=a.source||'';const M={start:'started the server',stop:'stopped the server',restart:'restarted the server',kick:'kicked',ban:'banned',unban:'unbanned',rcon:'ran an RCON command',save:'saved a file',mods:'changed the mods',config:'changed the server config','add-person':'added a person','remove-person':'removed a person','change-group':'changed a role','set-identity':'linked an Identity ID','lock-takeover':'took over a file',presets:'saved mod presets','new-password':'made a new password','rotate-passwords':'made new passwords',suspend:'suspended someone',activate:'activated someone',restore:'restored a deleted file','new-file':'created a file','new-folder':'created a folder',rename:'renamed a file',delete:'deleted a file',upload:'uploaded a file',logout:'logged out of the panel'};let d=s;const C=a.changes||[];if(short&&C.length){const c=C[0],k=c.k.split('.').pop();d=(c.from?`${k}: ${c.from} → ${c.to}`:`${k} ${c.to}`).replace(/\s+/g,' ');if(d.length>70)d=d.slice(0,68)+'…';if(C.length>1)d+=` (+${C.length-1} more)`}else if(short&&d){const f=/(?:^|,\s*)(?:file|path|name):\s*([^,]+)/.exec(d);d=f?f[1].trim().split('/').pop():d.length>48?d.slice(0,46)+'…':d}return (M[x]||x)+(d?' — '+d:'')};
+const actText=(a,short)=>{const x=(a.action||'').toLowerCase(),s=a.source||'';const M={start:'started the server',stop:'stopped the server',restart:'restarted the server','world-save':'saved the world',kick:'kicked',ban:'banned',unban:'unbanned',rcon:'ran an RCON command',save:'saved a file',mods:'changed the mods',config:'changed the server config','add-person':'added a person','remove-person':'removed a person','change-group':'changed a role','set-identity':'linked an Identity ID','lock-takeover':'took over a file',presets:'saved mod presets','new-password':'made a new password','rotate-passwords':'made new passwords',suspend:'suspended someone',activate:'activated someone',restore:'restored a deleted file','new-file':'created a file','new-folder':'created a folder',rename:'renamed a file',delete:'deleted a file',upload:'uploaded a file',logout:'logged out of the panel'};let d=s;const C=a.changes||[];if(short&&C.length){const c=C[0],k=c.k.split('.').pop();d=(c.from?`${k}: ${c.from} → ${c.to}`:`${k} ${c.to}`).replace(/\s+/g,' ');if(d.length>70)d=d.slice(0,68)+'…';if(C.length>1)d+=` (+${C.length-1} more)`}else if(short&&d){const f=/(?:^|,\s*)(?:file|path|name):\s*([^,]+)/.exec(d);d=f?f[1].trim().split('/').pop():d.length>48?d.slice(0,46)+'…':d}return (M[x]||x)+(d?' — '+d:'')};
 const timeOf=t=>{const d=new Date(t);if(!isNaN(d))return hm(d);const m=/(\d\d:\d\d)/.exec(t||'');return m?m[1]:''};
 const isoOf=t=>{const d=new Date(t);if(!isNaN(d))return d.toISOString();const m=/^(\d\d)\/(\d\d)\/(\d{4}) (\d\d:\d\d:\d\d)/.exec(t||'');return m?new Date(`${m[3]}-${m[1]}-${m[2]}T${m[4]}`).toISOString():''};
 function auditMerge(qp){const rows=[...(S.panelLog||[]),...(qp?S.qpLog||[]:[])];const k=JSON.stringify(rows.map(a=>a.time+a.action+a.user));if(S.audit&&k===S.auditK)return;S.auditK=k;S.audit=rows.map(a=>({...a,iso:isoOf(a.time)})).sort((a,b)=>(b.iso||'').localeCompare(a.iso||''));const f=$('#feed');if(f)f.innerHTML=feedHTML();if(S.view==='audit'){const l=$('#alist');if(l)l.innerHTML=aList()}}
@@ -937,7 +947,7 @@ function palItems(){const q=S.pal.q.trim().toLowerCase();const A=[];navItems().f
  if(q){S.players.filter(p=>p.name.toLowerCase().includes(q)||(p.identity||'').includes(q)).slice(0,6).forEach(p=>res.push({g:'Players online',l:p.name,sub:sid(p.identity),av:p.name,run:()=>{go('players');openPlayer(p.id)}}));(S.mods||[]).filter(m=>m.name.toLowerCase().includes(q)).slice(0,6).forEach(m=>res.push({g:'Mods',l:m.name,sub:m.on?'On':'Off',i:'package',run:()=>{go('mods');openMod(m.modId)}}))}return res}
 function palR(){const it=palItems();S.pal.items=it;S.pal.i=Math.min(S.pal.i,Math.max(0,it.length-1));let g='',h='';it.forEach((x,i)=>{if(x.g!==g){g=x.g;h+=`<div class="palg">${g}</div>`}h+=`<button class="palo ${i===S.pal.i?'on':''}" role="option" aria-selected="${i===S.pal.i}" data-a="palRun" data-v="${i}">${x.av?av(x.av,24):ic(x.i,17)}${esc(x.l)}${x.sub?`<small>${esc(x.sub)}</small>`:''}</button>`});$('#palr').innerHTML=h||'<div class="empty">No results.</div>';$('#palr .palo.on')?.scrollIntoView({block:'nearest'})}
 function restartDlg(){closeDrawer();const d=S.mods?modDiff().length:0;modal(`<header><span class="mi rose">${ic('restart',20)}</span><div><h2>Restart the server</h2><div class="mut sm"><span data-live="players"></span> players online are disconnected.${d?` Your ${d} unapplied mod change${d>1?'s are':' is'} not included — apply them first.`:''}</div></div></header>
- <footer><button class="btn gh" data-a="closeModal">Cancel</button><button class="btn pri" data-a="doRestart">Restart now</button></footer>`);paint()}
+ <footer><button class="btn gh" data-a="closeModal">Cancel</button>${canSave()?`<button class="btn" data-a="doRestart" title="Restart right away. Anything built or moved since the newest save is lost.">Restart without saving</button><button class="btn pri" data-a="doSaveRestart" title="Saves the world first and restarts once the server confirms it. If the save fails, nothing is restarted.">Save, then restart</button>`:'<button class="btn pri" data-a="doRestart">Restart now</button>'}</footer>`);paint()}
 function showGate(msg){$('#gate').hidden=false;if(msg)$('#gatemsg').textContent=msg}
 
 /* ================= actions ================= */
@@ -964,7 +974,7 @@ const A2={
  range:t=>{S.range=t.dataset.v;S.hov=null;$$('[data-a=range]').forEach(b=>{b.classList.toggle('on',b.dataset.v===S.range);b.setAttribute('aria-pressed',b.dataset.v===S.range)});$('#ctip').hidden=true;loadHist()},
  dismiss:t=>{S.dismissed.add(t.dataset.v);buildAlerts();paint()},
  qpRefresh:()=>qpStatus(),
- restartDlg,doRestart:()=>{closeModal();srvCmd('restart')},
+ restartDlg,doRestart:()=>{closeModal();srvCmd('restart')},doSaveRestart:()=>{closeModal();saveRestart()},
  stopDlg:()=>{modal(`<header><span class="mi bad">${ic('stop',20)}</span><div><h2>Stop the server</h2><div class="mut sm"><span data-live="players"></span> players are disconnected. It stays off until someone starts it or a scheduled restart runs.</div></div></header><footer><button class="btn gh" data-a="closeModal">Cancel</button><button class="btn dan solid" data-a="doStop">Stop server</button></footer>`);paint()},
  doStop:()=>{closeModal();srvCmd('stop')},startSrv:()=>srvCmd('start'),
  /* fresh start + Everdead save checks */
@@ -980,7 +990,7 @@ const A2={
   <footer><button class="btn gh" data-a="closeModal">Cancel</button><button class="btn dan solid" data-a="doFresh" id="freshgo" disabled>Fresh start</button></footer>`);paint()},
  doFresh:async()=>{if($('#freshgo')?.disabled)return;closeModal();const up=online();const r=await call('server_command','stop');if(!r.ok)return;
   S.phase={kind:'fresh',t0:Date.now(),down:!up,downAt:up?0:Date.now(),label:up?'Stopping':'Waiting for the last save'};paint(true);toast('Fresh start: stopping the server.')},
- savesCheck:async t=>{if(t){t.disabled=true}S.savesAt=0;await loadSaves(true);toast(S.saves&&S.saves.error?S.saves.error:S.saves&&S.saves.enabled?SAVE_TXT[S.saves.status]+'.':'Save checks are off.',{k:S.saves&&S.saves.status==='bad'?'bad':'info'})},
+ savesCheck:async t=>{if(t){t.disabled=true}S.savesAt=0;await loadSaves(true);toast(S.saves&&S.saves.error?S.saves.error:S.saves&&S.saves.enabled?({ok:'Checked: world saves are working.',warn:'Checked: see the warnings on the card.',bad:'Checked: progress is not being saved.'})[S.saves.status]:'Save checks are off.',{k:S.saves&&S.saves.status==='bad'?'bad':'info'})},
  featDlg:async()=>{closePop();const r=await call('features');if(!r.ok)return;const v=r.everdead_saves;const cur=v===true?'on':v===false?'off':'auto';
   const opt=(k,l,d)=>`<label class="fopt"><input type="radio" name="fevd" value="${k}" ${cur===k?'checked':''} data-ch="featPick"><span><b>${l}</b><span class="mut sm">${d}</span></span></label>`;
   modal(`<header><span class="mi">${ic('sliders',20)}</span><div><h2>Panelito features</h2><div class="mut sm">Mod-specific extras. Shared by the whole team.</div></div></header>

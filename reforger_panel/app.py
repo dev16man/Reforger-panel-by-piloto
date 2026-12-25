@@ -156,6 +156,45 @@ class Api:
         return _ok(message=f"{what.capitalize()} sent to qPanel.")
 
     @action
+    def save_world(self):
+        """Ask the save fix mod (1.1.0+) to save the world now, and wait until the server says it finished."""
+        end = time.time() + SAVE_WAIT
+        def ask(command):
+            try:
+                return self._rcon(command)
+            except NeedsPerson:
+                raise
+            except RuntimeError:
+                return None
+        text = ask("#savegame")
+        first = None
+        while True:
+            if text is None:
+                return _err("The server stopped answering over RCON, so the save couldn't be confirmed.")
+            m = SAVE_REPLY.search(text)
+            if not m:
+                why = re.search(r"World save unavailable: (.+)", text)
+                if why:
+                    return _err(f"The server can't save right now: {why[1].strip()}.")
+                if "missing permission" in text.lower():
+                    return _err("RCON isn't allowed to save: the server config gives it monitor rights, and saving needs admin rights.")
+                return _err("The server has no save command. It needs Everdead Persistence Fix 1.1.0 or newer.",
+                            unsupported=True)
+            number, state = int(m[1]), m[2]
+            first = number if first is None else first
+            if number < first or state == "none":
+                return _err("The server restarted before the save finished.")
+            if state == "finished":
+                self._record("world-save")
+                return _ok(message="World saved.")
+            if state == "failed":
+                return _err("The server reported that the save failed.")
+            if time.time() > end:
+                return _err(f"The save didn't finish within {SAVE_WAIT} seconds.")
+            time.sleep(1)
+            text = ask("#savegame status")
+
+    @action
     def activity_qpanel(self):
         """qPanel's own start/stop/restart log: slow (read through the qPanel window), so fetched apart."""
         return _ok(rows=[dict(r, origin="qPanel") for r in self._qp.activity()])
@@ -429,6 +468,10 @@ class Api:
                     "The Workshop didn't answer, so Panelito couldn't check whether this mod changed since the fix was tested.")
             elif have == TESTED[mid]:
                 add("ok", f"{label} version", have, f"Same version the save fix was tested with ({TESTED[mid]}).")
+            elif mid == FIX_MOD and have == "1.0.0":
+                add("ok", f"{label} version", have,
+                    "Saving works with this version. 1.1.0 adds the save command that Save, then restart needs."
+                    + (" The server uses this pinned version." if pinned else ""))
             else:
                 add("warn", f"{label} version", f"{have} (tested {TESTED[mid]})",
                     f"This mod changed since the save fix was tested with {TESTED[mid]}. It probably still works: "
@@ -466,7 +509,8 @@ class Api:
 
         worst = "bad" if any(c["k"] == "bad" for c in checks) else "warn" if any(c["k"] == "warn" for c in checks) else "ok"
         return _ok(enabled=True, auto=auto, scenario=scenario, status=worst, checks=checks,
-                   points=save.get("points", 0), newest=save.get("newest", ""), newest_bytes=nb)
+                   points=save.get("points", 0), newest=save.get("newest", ""), newest_bytes=nb,
+                   interval=_get({"game": game}, "game.gameProperties.persistence.autoSaveInterval"))
 
     # ------------------------------------------------------------------ v0.3: mods
     @action
@@ -1025,8 +1069,10 @@ FEATURES = f"{settings.PANEL_DIR}/features.json"           # team-wide on/off fo
 FEATURE_KEYS = {"everdead_saves": "Everdead save checks"}
 EVERDEAD, FIX_MOD, INFECTION = "C74E92A1D8B3056F", "A03B36DDDB30C93D", "7B763100BAFA1F9A"
 EVERDEAD_SCENARIO = "9A5C83F1E4D20002"
-TESTED = {EVERDEAD: "0.2.9", FIX_MOD: "1.0.0", INFECTION: "1.4.9"}   # versions the save fix was tested with
+TESTED = {EVERDEAD: "0.2.9", FIX_MOD: "1.1.0", INFECTION: "1.4.9"}   # versions the save fix was tested with
 TESTED_GAME = "1.9.0.42"
+SAVE_REPLY = re.compile(r"World save (\d+) (running|finished|failed|none)")   # answers of the save fix mod's #savegame
+SAVE_WAIT = 60          # seconds to wait for a requested save; it normally takes under one
 SMALL_SAVE = 5_000      # bytes: Everdead's own saves (time and weather only) are under 1 KB, working ones ~76 KB
 LOCAL_NOTES = settings.LOCAL_DIR / "notes.json"
 CFG_FIELDS = {
