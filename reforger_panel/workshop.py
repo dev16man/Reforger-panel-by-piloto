@@ -75,7 +75,9 @@ def details(mod_id: str, fresh: bool = False) -> dict:
     hit = _cache.get(mod_id)
     if hit and not fresh and time.time() - hit[0] < TTL:
         return hit[1]
-    a = _page(f"{BASE}/{mod_id}")["asset"]
+    # The website hands out stored copies that can be hours old. A number that changes every half hour
+    # (every minute when asked for fresh data) gets the current page, still shared by everyone who asks.
+    a = _page(f"{BASE}/{mod_id}?t={int(time.time() // (60 if fresh else TTL))}")["asset"]
     out = _short(a)
     out.update({
         "description": (a.get("description") or "")[:30000],
