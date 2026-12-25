@@ -1131,7 +1131,9 @@ const A2={
  document.addEventListener('mouseover',e=>{const el=target(e);if(el&&el!==cur)show(el,350);else if(!el&&cur)hide()},true);
  document.addEventListener('mouseout',e=>{if(cur&&(!e.relatedTarget||!cur.contains(e.relatedTarget)))hide()},true);
  document.addEventListener('focusin',e=>{const el=target(e);if(el&&e.target.matches(':focus-visible'))show(el,150)});
- document.addEventListener('focusout',hide);['mousedown','scroll','wheel','keydown'].forEach(ev=>document.addEventListener(ev,hide,true));
+ document.addEventListener('focusout',hide);['mousedown','wheel','keydown'].forEach(ev=>document.addEventListener(ev,hide,true));
+ /* scroll hides the tip only when the scrolled area holds the hovered element: the live console scrolls itself every few seconds */
+ document.addEventListener('scroll',e=>{if(!cur)return;const t=e.target;if(t===document||t===document.documentElement||t===document.body||(t.contains&&t.contains(cur)))hide()},true);
  new MutationObserver(()=>{if(cur&&!cur.isConnected)hide()}).observe(document.body,{childList:true,subtree:true})})();
 document.addEventListener('click',e=>{if(S.popA&&!e.target.closest('#pop')&&!S.popA.contains(e.target))closePop();const t=e.target.closest('[data-a]');if(!t)return;const f=A2[t.dataset.a];if(!f)return;if(t.tagName==='TR'&&e.target.closest('button,input,a,label'))return;f(t,e)});
 const saveNote=debounce(async(id,text)=>{const r=await call('set_player_note',id,text);if(r.ok){const h=$('#pnoteh');if(h)h.textContent=r.shared?'Saved · shared with the team':'Saved on this PC';const p=S.players.find(x=>x.identity===id);if(p)p.note=text}},800);
