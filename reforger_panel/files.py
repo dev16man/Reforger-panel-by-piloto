@@ -858,6 +858,80 @@ def _presence(self, page: str) -> list[dict]:
     return self.run(go())
 
 
+def _read_json_strict(self, path: str):
+    """None if the file doesn't exist yet; raises on a connection problem. For read-change-write, where
+    mistaking a hiccup for an empty file would wipe what's there."""
+    async def go():
+        try:
+            return json.loads((await self._read_bytes(path)).decode("utf-8-sig"))
+        except asyncssh.SFTPNoSuchFile:
+            pass
+        try:            # a write that stopped between 'remove' and 'rename' leaves only the new copy
+            return json.loads((await self._read_bytes(path + ".panel-tmp")).decode("utf-8-sig"))
+        except (asyncssh.SFTPNoSuchFile, ValueError):
+            return None
+    return self.run(go())
+
+
+def _read_json_dir(self, folder: str) -> dict:
+    """{file name: content} for every readable .json in a shared folder."""
+    async def go():
+        s, out = await self._s(), {}
+        try:
+            names = [e.filename for e in await s.readdir(folder) if e.filename.endswith(".json")]
+        except asyncssh.SFTPNoSuchFile:
+            return out
+        for n in sorted(names):
+            try:
+                out[n] = json.loads((await self._read_bytes(f"{folder}/{n}")).decode("utf-8-sig"))
+            except (ValueError, asyncssh.SFTPNoSuchFile):     # being replaced right now
+                pass
+        return out
+    return self.run(go())
+
+
+BACKUP_NAME = re.compile(r"^(\d{8}-\d{6})-(.+?)(?:-\d+)?$")
+
+
+def _mods_first_seen(self) -> tuple[dict, str]:
+    """From the server config backups: ({modId: {"at", "by"}}, date of the oldest backup).
+    A backup is the config just before that person's save, so a mod that is missing from one backup and
+    there in the next was added by the first one's save. Mods in the oldest backup are older than that."""
+    path = settings.SERVER_CONFIG
+    names = [n for n in sorted(self.backups(path)) if BACKUP_NAME.match(n)]
+    if not names:
+        return {}, ""
+
+    async def go():
+        gate = asyncio.Semaphore(6)
+
+        async def one(n):
+            async with gate:
+                try:
+                    game = json.loads(await self._read_bytes(f"{P}/backups/{_file_id(path)}/{n}")).get("game") or {}
+                    return {m.get("modId") for m in game.get("mods") or [] if isinstance(m, dict)}
+                except (ValueError, AttributeError, asyncssh.SFTPNoSuchFile):
+                    return None
+        now = json.loads(await self._read_bytes(path)).get("game") or {}
+        states = await asyncio.gather(*(one(n) for n in names))
+        return states, {m.get("modId") for m in now.get("mods") or [] if isinstance(m, dict)}
+    states, current = self.run(go(), timeout=300)
+    rows = [(n, st) for n, st in zip(names, states) if st is not None]
+    if not rows:
+        return {}, ""
+    when = lambda n: datetime.datetime.strptime(BACKUP_NAME.match(n)[1], "%Y%m%d-%H%M%S").astimezone().isoformat()
+    seen, out = set(rows[0][1]), {}
+    for i, (n, _) in enumerate(rows):
+        after = rows[i + 1][1] if i + 1 < len(rows) else current
+        for mid in after - seen:
+            out[mid] = {"at": when(n), "by": BACKUP_NAME.match(n)[2]}
+        seen |= after
+    return out, when(rows[0][0])
+
+
+Files.mods_first_seen = _mods_first_seen
+Files.read_json_strict = _read_json_strict
+Files.read_json_dir = _read_json_dir
 Files.read_json = _read_json
 Files.write_json = _write_json
 Files.presence = _presence

@@ -13,6 +13,9 @@ if (/[?&]demo\b/.test(location.search)) {
   // ?qzdown shows the Qonzer chip with file access down; 'Check now' fixes it
   let qzFixed = !/[?&]qzdown\b/.test(location.search); const qz0 = Date.now() / 1e3;
   const demoSftp = () => qzFixed ? { state: 'ok', ok_ago: 3 } : { state: 'down', fails: 3, retry_in: Math.round(120 - (Date.now() / 1e3 - qz0) % 120), down_for: Math.round(250 + Date.now() / 1e3 - qz0), ok_ago: null };
+  const fm = (id, name, days) => ({ id, name, author: 'someone', thumb: '', at: new Date(Date.now() - days * 864e5).toISOString() });
+  window.__favs = [{ user: 'DonPiloto', favs: [fm('59727DAE364DEADB', 'WCS Weapons', 3)], lists: [{ id: 'a1', name: 'Weapons to try', at: '', mods: [fm('5AAAAAAAAAAAAAA1', 'Night Vision Overhaul', 2), fm('5AAAAAAAAAAAAAA2', 'Suppressor Pack', 1)] }] },
+    { user: 'Kestrel', favs: [fm('591AF5BDA9F7CE8B', 'Conflict Extended', 9), fm('5AAAAAAAAAAAAAA3', 'Better Trucks', 4)], lists: [{ id: 'k1', name: 'Winter event', at: '', mods: [fm('5AAAAAAAAAAAAAA4', 'Snow Everon', 5)] }] }];
   window.DEMO_API = {
     connect: () => ok({ user: 'DonPiloto', role: 'modder', is_owner: true, can_control: true, version: '0.3.0' }),
     show_qpanel: () => ok(), hide_qpanel: () => ok(), logout: () => ok({ message: 'logged out' }),
@@ -29,9 +32,18 @@ if (/[?&]demo\b/.test(location.search)) {
     locks: () => ok({ rows: [{ user: 'Kestrel', file: '74.63.225.58_2000/profile/profile/WCS/config.json', since: Date.now() / 1e3 - 300 }] }),
     console_tail: () => ok({ file: 'logs_2026-12-19/console.log', reset: !live.length && (live = [1]), text: `${new Date().toTimeString().slice(0, 8)}.123  SCRIPT       : demo line\n${new Date().toTimeString().slice(0, 8)}.124  NETWORK   (W): slow tick\n` }),
     rcon_command: c => ok({ output: 'demo answer to ' + c }),
-    mods_state: () => ok({ mods: [{ modId: '591AF5BDA9F7CE8B', name: 'Conflict Extended', on: true }, { modId: '59727DAE364DEADB', name: 'WCS Weapons', version: '1.1.0', on: true }, { modId: '5965550F24A0C152', name: 'Where Am I', on: false }], info: INFO, scenario: '{ABC}Missions/Conflict.conf', presets: [] }),
+    mods_state: () => ok({ mods: [{ modId: '591AF5BDA9F7CE8B', name: 'Conflict Extended', on: true }, { modId: '59727DAE364DEADB', name: 'WCS Weapons', version: '1.1.0', on: true }, { modId: '5965550F24A0C152', name: 'Where Am I', on: false }], info: INFO, scenario: '{ABC}Missions/Conflict.conf', presets: [], added: { '591AF5BDA9F7CE8B': { before: '2026-12-01T10:00:00Z' }, '59727DAE364DEADB': { at: '2026-12-23T18:00:00Z', by: 'kestrel' }, '5965550F24A0C152': { at: '2026-12-12T18:00:00Z', by: 'donpiloto' } } }),
     workshop_search: (q, page = 1, sort = 'popularity') => { const base = Object.values(INFO).filter(m => !q || m.name.toLowerCase().includes(q.toLowerCase())); if (q) return ok({ count: base.length, rows: base }); return ok({ count: 120, rows: Array.from({ length: 16 }, (_, i) => ({ ...base[i % base.length], id: base[i % base.length].id.slice(0, 12) + String(page * 100 + i).padStart(4, '0'), name: `${base[i % base.length].name} (${sort}, page ${page})` })) }) },
     workshop_mod: id => ok({ mod: INFO[id] || mod(id, 'Mod ' + id) }),
+    workshop_many: ids => ok({ info: Object.fromEntries(ids.map(i => [i, INFO[i] || mod(i, 'Mod ' + i, i === '5AAAAAAAAAAAAAA2' ? { name: 'Suppressor Pack', deps: [{ id: '5AAAAAAAAAAAAAA9', name: 'Weapon Core' }] } : {})])) }),
+    saved_lists: () => ok({ me: 'DonPiloto', people: JSON.parse(JSON.stringify(window.__favs)) }),
+    saved_edit: (op, a) => { const me = window.__favs[0], l = me.lists.find(x => x.id === a.list), at = new Date().toISOString(); let id = a.list || '';
+      if (window.__favFail) return wait({ ok: false, error: 'File access (SFTP) is down.' });
+      if (op === 'new' && me.lists.some(x => x.name === a.name)) return wait({ ok: false, error: `You already have a list called ${a.name}.` });
+      if (op === 'new') me.lists.push({ id: id = 'n' + Math.random().toString(16).slice(2, 8), name: a.name, at, mods: a.mods.map(m => ({ at, ...m })) });
+      else if (op === 'rename') l.name = a.name; else if (op === 'delete') me.lists.splice(me.lists.indexOf(l), 1);
+      else { const box = l ? l.mods : me.favs; if (op === 'put') box.push(...a.mods.filter(m => !box.some(b => b.id === m.id)).map(m => ({ at, ...m }))); else for (const i of a.ids) { const k = box.findIndex(b => b.id === i); if (k >= 0) box.splice(k, 1) } }
+      return ok({ mine: JSON.parse(JSON.stringify(me)), list: id }) },
     apply_mods: () => ok({ message: 'Saved: mods. They load at the next restart.' }), save_presets: () => ok(),
     config_form: () => ok({ values: { 'game.name': 'Demo Reforger Server', 'game.password': '', 'game.maxPlayers': 64, 'game.visible': true, 'game.crossPlatform': true, 'game.supportedPlatforms': ['PLATFORM_PC', 'PLATFORM_XBL'], 'game.scenarioId': '{ABC}Missions/Conflict.conf', 'game.gameProperties.serverMaxViewDistance': 2500, 'game.gameProperties.networkViewDistance': 1500, 'game.gameProperties.disableThirdPerson': false, 'game.gameProperties.fastValidation': true, 'game.gameProperties.battlEye': true, 'operating.lobbyPlayerSynchronise': true, 'operating.playerSaveTime': 120, 'operating.aiLimit': -1, 'game.admins': [uuid(0)] }, admins: [{ id: uuid(0), name: 'DonPiloto' }], ports: { game: 2000, a2s: 2001, rcon: 19989 }, has_password_admin: true, has_rcon: true }),
     config_save: () => ok({ message: 'Saved. Applies at the next restart.' }), config_reveal: () => ok({ value: 'demo-secret' }), config_new_password: () => ok({ message: 'New password written.' }),

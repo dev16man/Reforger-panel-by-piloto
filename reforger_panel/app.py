@@ -39,7 +39,7 @@ def _err(msg, **data):
 
 
 QUIET = {"keep_draft", "take_draft", "activity_qpanel", "win", "host_stats", "ui_prefs", "quick_status", "renew_lock", "console_tail", "locks", "dashboard", "players", "presence", "player_history",
-         "qpanel_status", "activity", "mods_state", "config_form", "list_dir", "bans", "recent_sessions", "owner_overview"}
+         "qpanel_status", "activity", "mods_state", "config_form", "saved_lists", "list_dir", "bans", "recent_sessions", "owner_overview"}
 
 
 def _summary(r) -> str:
@@ -86,6 +86,8 @@ class Api:
         self._subs = SubUsers(self._qp)
         self._role = ""
         self._tracker = Tracker()
+        self._saved_lock = threading.Lock()
+        self._filling = False                        # working out when each mod was added
         self._draft, self._crashed = None, False     # the page's unsaved work, in memory only
 
     # ------------------------------------------------------------------ session
@@ -539,7 +541,106 @@ class Api:
         mods = on + off
         info = workshop.many([m["modId"] for m in mods if m.get("modId")], bool(fresh))
         return _ok(mods=mods, info=info, scenario=game.get("scenarioId", ""),
-                   presets=self._files.read_json(PRESETS, []))
+                   presets=self._files.read_json(PRESETS, []), added=self._added([m.get("modId") for m in mods]))
+
+    # when each mod joined the list: {"filled": bool, "mods": {modId: {"at", "by"} or {"before"}}}
+    def _added(self, ids) -> dict:
+        try:
+            doc = self._files.read_json_strict(MODS_ADDED) or {}
+            known = doc.get("mods") or {}
+            if not doc.get("filled"):
+                if not self._filling:              # first time: work the dates out from the config backups
+                    self._filling = True
+                    threading.Thread(target=self._fill_added, args=(list(ids),), daemon=True).start()
+                return known
+            new = [i for i in ids if i and i not in known]
+            if new:                                # added outside Panelito: the date we first saw it
+                now = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+                known.update({i: {"at": now, "by": ""} for i in new})
+                self._files.write_json(MODS_ADDED, {**doc, "mods": known})
+            return known
+        except Exception:  # noqa: BLE001 - dates are a nicety, never block the mod list
+            traceback.print_exc()
+            return {}
+
+    def _fill_added(self, ids):
+        try:
+            seen, oldest = self._files.mods_first_seen()
+            oldest = oldest or datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+            found = {i: seen.get(i) or {"before": oldest} for i in ids if i}
+            doc = self._files.read_json_strict(MODS_ADDED) or {}
+            self._files.write_json(MODS_ADDED, {"filled": True, "mods": {**found, **(doc.get("mods") or {})}})
+        except Exception:  # noqa: BLE001 - tried again on the next refresh
+            traceback.print_exc()
+            time.sleep(60)
+        finally:
+            self._filling = False
+
+    def _stamp_added(self, old_ids: set, ids: set):
+        """After applying: date the new mods, forget the removed ones."""
+        try:
+            doc = self._files.read_json_strict(MODS_ADDED) or {}
+            now = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+            known = {i: v for i, v in (doc.get("mods") or {}).items() if i in ids}
+            known.update({i: {"at": now, "by": self._files.user} for i in ids - old_ids})
+            self._files.write_json(MODS_ADDED, {**doc, "mods": known})
+        except Exception:  # noqa: BLE001 - the mods themselves are saved
+            traceback.print_exc()
+
+    # ------------------------------------------------------------------ favorites and lists
+    # One file per person (panel/saved/<user>.json), so two people saving at once never overwrite each other.
+    @action
+    def saved_lists(self):
+        self._need_sftp()
+        people = [_saved_doc(d, n[:-5]) for n, d in self._files.read_json_dir(SAVED).items() if isinstance(d, dict)]
+        return _ok(me=self._files.user, people=people)
+
+    @action
+    def saved_edit(self, op, args):
+        """Change my own favorites and lists. list '' = Favorites."""
+        self._need_sftp()
+        user, now = self._files.user, datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+        path = f"{SAVED}/{user.lower()}.json"
+        name = " ".join(str(args.get("name") or "").split())[:60]
+        with self._saved_lock:                       # quick clicks arrive at the same time
+            doc = _saved_doc(self._files.read_json_strict(path) or {}, user)
+            doc["user"] = user
+            lst = next((x for x in doc["lists"] if x["id"] == args.get("list")), None)
+            if op in ("new", "rename"):
+                if not name:
+                    return _err("Give the list a name.")
+                if any(x["name"].lower() == name.lower() and x is not lst for x in doc["lists"]):
+                    return _err(f"You already have a list called {name}.")
+            if op == "new":
+                if len(doc["lists"]) >= 50:
+                    return _err("That's 50 lists already. Delete one first.")
+                lst = {"id": secrets.token_hex(4), "name": name, "at": now, "mods": _saved_mods(args.get("mods"), now)}
+                doc["lists"].append(lst)
+            elif args.get("list") and not lst:
+                return _err("That list isn't there any more.")
+            elif op in ("put", "drop"):
+                box = lst["mods"] if lst else doc["favs"]
+                if op == "put":
+                    have = {m["id"] for m in box}
+                    box += [m for m in _saved_mods(args.get("mods"), now) if m["id"] not in have]
+                    if len(box) > 500:
+                        return _err("A list holds at most 500 mods.")
+                else:
+                    gone = set(args.get("ids") or [])
+                    box[:] = [m for m in box if m["id"] not in gone]
+            elif op == "rename" and lst:
+                lst["name"] = name
+            elif op == "delete" and lst:
+                doc["lists"].remove(lst)
+            else:
+                raise ValueError(op)
+            self._files.write_json(path, doc)
+        return _ok(mine=doc, list=lst["id"] if lst else "")
+
+    @action
+    def workshop_many(self, ids):
+        """Workshop details for a whole list, to add it with everything it needs."""
+        return _ok(info=workshop.many([str(i) for i in ids][:500]))
 
     @action
     def workshop_search(self, q="", page=1, sort="popularity"):
@@ -566,7 +667,7 @@ class Api:
         def change(cfg):
             game = cfg.setdefault("game", {})
             old = {x.get("modId"): x for x in game.get("mods") or [] if isinstance(x, dict)}
-            before.update(on=[dict(x) for x in old.values()], scenario=game.get("scenarioId", ""))
+            before.update(ids=list(old), on=[dict(x) for x in old.values()], scenario=game.get("scenarioId", ""))
             new = []
             for m in clean:
                 if not m["on"]:
@@ -589,6 +690,7 @@ class Api:
         changes = _mod_changes(before.get("on", []), old_off, clean)
         if scenario and str(scenario) != before.get("scenario"):
             changes.insert(0, {"k": "Scenario", "from": before.get("scenario") or "(none)", "to": str(scenario)})
+        self._stamp_added(set(before.get("ids", ())) | {m.get("modId") for m in old_off}, {m["modId"] for m in clean})
         self._record("mods", on=on, off=len(clean) - on, note=note, changes=changes, backup=info.get("backup", ""))
         return _ok(message=f"Saved: {on} mods on. They load at the next restart.")
 
@@ -1081,6 +1183,8 @@ class Api:
 NOTES = f"{settings.PANEL_DIR}/notes.json"
 MODS_OFF = f"{settings.PANEL_DIR}/mods-off.json"
 PRESETS = f"{settings.PANEL_DIR}/presets.json"
+MODS_ADDED = f"{settings.PANEL_DIR}/mods-added.json"
+SAVED = f"{settings.PANEL_DIR}/saved"                      # everyone's favorites and mod lists
 FEATURES = f"{settings.PANEL_DIR}/features.json"           # team-wide on/off for mod-specific features
 FEATURE_KEYS = {"everdead_saves": "Everdead save checks"}
 EVERDEAD, FIX_MOD, INFECTION = "C74E92A1D8B3056F", "A03B36DDDB30C93D", "7B763100BAFA1F9A"
@@ -1215,6 +1319,28 @@ def _mod_changes(old_on: list, old_off: list, clean: list) -> list[dict]:
     if kept_old != kept_new:
         out.append({"k": "Load order", "from": "", "to": "(changed)"})
     return out
+
+
+def _saved_mods(mods, now: str = "") -> list[dict]:
+    """Clean mod entries for a favorites file: enough to show them without asking the Workshop."""
+    out, seen = [], set()
+    for m in mods if isinstance(mods, list) else []:
+        mid = str(m.get("id", "")).upper() if isinstance(m, dict) else ""
+        if not re.fullmatch(r"[0-9A-F]{16}", mid) or mid in seen:
+            continue
+        seen.add(mid)
+        thumb = str(m.get("thumb") or "")
+        out.append({"id": mid, "name": str(m.get("name") or mid)[:120], "author": str(m.get("author") or "")[:80],
+                    "thumb": thumb if thumb.startswith("https://") and len(thumb) < 500 else "",
+                    "at": str(m.get("at") or now)[:40]})
+    return out
+
+
+def _saved_doc(d: dict, user: str) -> dict:
+    lists = d.get("lists") if isinstance(d.get("lists"), list) else []
+    return {"user": str(d.get("user") or user), "favs": _saved_mods(d.get("favs")),
+            "lists": [{"id": str(x["id"]), "name": str(x.get("name") or "List"), "at": str(x.get("at") or ""),
+                       "mods": _saved_mods(x.get("mods"))} for x in lists if isinstance(x, dict) and x.get("id")]}
 
 
 def _describe(e: dict) -> str:

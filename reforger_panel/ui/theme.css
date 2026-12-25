@@ -365,3 +365,29 @@ html[data-density=compact] #updban{padding:12px clamp(12px,2vw,22px) 0}
 .brand img{width:36px;height:36px;object-fit:contain;margin:-3px}
 .mdl.look{width:min(860px,100%)}.look .seg{align-self:flex-start}
 .thg.arts{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}.arts .thp{height:92px;display:block;background:var(--pic) center/cover}
+
+/* Mods: favorites and lists */
+.fvh.on{color:var(--rose)}
+.fvh.on .i{fill:currentColor}
+.fvhd{padding:6px 10px 4px}
+.fvi[aria-checked=true]{font-weight:600}
+.fvck{width:18px;height:18px;border-radius:5px;border:1px solid var(--ln2);display:grid;place-items:center;flex:none}
+.fvi[aria-checked=true] .fvck{background:var(--rosew);border-color:var(--rose)}
+.fvi[aria-checked=true] .fvck .i{color:var(--rose)}
+.fvi .grow{overflow-wrap:anywhere}
+.fvnew{display:flex;gap:6px;padding:4px}
+.fvnew .in{flex:1;min-width:0}
+.fvtop{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.fvgs{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.fvg{display:inline-flex;align-items:center;gap:8px;max-width:260px;border:1px solid var(--ln);background:var(--s1);color:var(--mut);border-radius:10px;padding:7px 12px;font-size:14px}
+.fvg span:not(.n){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fvg:hover{color:var(--ink);border-color:var(--ln2)}
+.fvg.on{color:var(--ink);border-color:var(--rose);background:var(--rosew)}
+.fvg .n{font-size:12px;color:var(--dim)}
+.fvh2{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:14px 16px}
+.fvh2 .grow{flex:1 1 200px;min-width:0}.fvh2 h2{overflow-wrap:anywhere}
+.fvr{display:grid;grid-template-columns:40px minmax(0,1fr) auto;align-items:center;gap:14px;padding:10px 16px;border-top:1px solid var(--row)}
+.fvr:hover{background:color-mix(in srgb,var(--s1) 55%,var(--s2))}
+@media(max-width:560px){.fvr{grid-template-columns:minmax(0,1fr) auto;gap:10px}.fvr>.thumb{display:none}}
+/* narrow window: the heart takes the Workshop button's place (it's still in the row's menu) */
+@media(max-width:760px){html .mrow,html[data-density=compact] .mrow{grid-template-columns:18px 42px minmax(0,1fr) auto}.mrow [data-a=wsOpen]{display:none}.mrow .mcell{grid-column:3/5}.mrow .mver{grid-column:3}}
