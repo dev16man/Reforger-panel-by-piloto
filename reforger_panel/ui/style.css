@@ -415,16 +415,7 @@ details .diff{margin-top:8px}
 .svn{font-weight:600;white-space:nowrap}
 .svs{margin-left:auto;font-size:13px;color:var(--mut);text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .svs.warn{color:var(--warn)}.svs.bad{color:color-mix(in srgb,var(--bad) 80%,var(--ink))}
-.fwarn{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border-radius:12px;background:var(--badw);border:1px solid color-mix(in srgb,var(--bad) 45%,transparent);color:color-mix(in srgb,var(--bad) 80%,var(--ink))}
-.fwarn>svg{flex:0 0 auto;margin-top:1px}
-.fwarn>div{display:flex;flex-direction:column;gap:3px}
-.fwarn span{color:var(--ink);font-size:13px}
-.fsteps{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
-.fsteps>div{display:flex;flex-direction:column;gap:6px;padding:10px;border:1px solid var(--ln);border-radius:10px;font-size:13px;cursor:help}
-.fsav{display:flex;align-items:center;gap:10px;padding:12px 14px}
-.fsok{display:flex;align-items:center;gap:8px;font-weight:600;cursor:pointer}
 .fh{margin:6px 0 8px;font-size:14px;cursor:help;width:max-content}
 .fopt{display:flex;gap:10px;align-items:flex-start;padding:10px;border-radius:10px;border:1px solid var(--ln);margin-top:6px;cursor:pointer}
 .fopt>span{display:flex;flex-direction:column;gap:2px}
 .fopt:has(input:checked){border-color:var(--rose);background:var(--rosew)}
-@media (max-width:640px){.fsteps{grid-template-columns:1fr 1fr}}

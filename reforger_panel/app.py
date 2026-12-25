@@ -1252,6 +1252,7 @@ def main():
                           frameless=True, easy_drag=False, shadow=True, background_color="#0e1320")
     from . import recover, winframe
     guard = api._guard = recover.Recovery({qp_win: "qpanel", api._win: "main"}, api._browser_lost, api._browser_gone)
+    api._win.events.before_show += lambda: winframe.remember(api._win, settings.LOCAL_DIR / "window.json")
     api._win.events.shown += lambda: winframe.setup(api._win)
 
     quitting = threading.Event()

@@ -65,6 +65,8 @@ mem:'<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10v4M10 10v4M1
 net:'<path d="M12 20h.01M2 8.8a15 15 0 0 1 20 0M5 12.9a10 10 0 0 1 14 0M8.5 16.4a5 5 0 0 1 7 0"/>',
 server:'<rect x="2" y="3" width="20" height="8" rx="2"/><rect x="2" y="13" width="20" height="8" rx="2"/><path d="M6 7h.01M6 17h.01"/>',
 eye:'<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+save:'<path d="M5 3h11l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M7 3v5h8V3M7 21v-7h10v7"/>',
+bolt:'<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
 undo:'<path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-15-6.7L3 13"/>',
 layers:'<path d="M12 2L2 7l10 5 10-5z"/><path d="M2 17l10 5 10-5M2 12l10 5 10-5"/>',
 globe:'<circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 4 10 15 15 0 0 1-4 10 15 15 0 0 1-4-10 15 15 0 0 1 4-10z"/>',
@@ -266,8 +268,8 @@ function power(){
   else if(S.phase.saved)steps.unshift(['World saved',1]);
   if(S.phase.kind==='fresh'){const f=S.phase;steps.length=0;steps.push(['Stop sent to qPanel',1],['Server stopping',f.down?1:0],['Saves moved to panel/save-archive',f.archived?1:0],['Server starting',f.started?1:0],['Loading the world',0])}
   const cur=steps.findIndex(s=>!s[1]);return `<div class="pbox"><b>${S.phase.kind==='fresh'?'Fresh start · '+esc(S.phase.label):S.phase.kind==='saving'?'Saving the world before the restart':esc(S.phase.label)+' the server'}</b><div class="steps">${steps.map((s,i)=>`<div class="${s[1]?'done':i===cur?'cur':''}">${s[1]?ic('check',16):i===cur?ic('restart',16,'spin'):ic('clock',16)}${s[0]}</div>`).join('')}</div><div class="dim sm">Followed live through the public server status.</div></div>`}
- const on=online(),b=(k,a,icon,l,s,tip,off)=>`<button class="pk pk-${k}" data-a="${a}" title="${tip}"${off?' disabled':''}><span class="pk-i">${ic(icon,19)}</span><span class="pk-t"><b>${l}</b><small>${s}</small></span></button>`;
- return `<div class="deck" role="group" aria-label="Server power">${b('go','startSrv','play','Start',on?'Already running':'Bring it online',on?'The server is already running.':'Start the server.',on)}${b('re','restartDlg','restart','Restart',canSave()?'Can save first':'Stop and start','Restart the server. Asks for confirmation first.')}${b('stop','stopDlg','stop','Stop','Stays off','Stop the server until someone starts it again. Asks for confirmation first.')}${isMod()?b('fresh','freshDlg','undo','Fresh start','New campaign',"Restart with a brand-new campaign. The current scenario's saves are moved to an archive folder, so captured bases, structures and vehicles all start over. Asks for confirmation first."):''}</div>${on?'':'<div class="pmeta mut">Not answering: it may be stopped, starting or stuck.</div>'}`}
+ const on=online(),b=(k,a,icon,l,tip)=>`<button class="pk pk-${k}" data-a="${a}" title="${tip}">${ic(icon,17)}${l}</button>`;
+ return `<div class="deck" role="group" aria-label="Server power">${on?'':b('go','startSrv','play','Start','Start the server.')}${b('re','restartDlg','restart','Restart','Restart the server: save first, restart right away or start a fresh campaign. You choose in the next step.')}${b('stop','stopDlg','stop','Stop','Stop the server until someone starts it again. Asks for confirmation first.')}</div>${on?'':'<div class="pmeta mut">Not answering: it may be stopped, starting or stuck.</div>'}`}
 async function srvCmd(what,saved){const r=await call('server_command',what);if(r.ok){S.phase={kind:what,saved,t0:Date.now(),down:false,label:what==='stop'?'Stopping':what==='start'?'Starting':'Restarting'};paint(true);toast(r.message)}return r.ok}
 /* Save, then restart: the restart is only sent once the server says the save finished */
 const canSave=()=>online()&&!S.noSaveCmd&&!(S.saves&&S.saves.enabled===false);
@@ -946,8 +948,27 @@ function palItems(){const q=S.pal.q.trim().toLowerCase();const A=[];navItems().f
  const res=q?A.filter(x=>x.l.toLowerCase().includes(q)):A;
  if(q){S.players.filter(p=>p.name.toLowerCase().includes(q)||(p.identity||'').includes(q)).slice(0,6).forEach(p=>res.push({g:'Players online',l:p.name,sub:sid(p.identity),av:p.name,run:()=>{go('players');openPlayer(p.id)}}));(S.mods||[]).filter(m=>m.name.toLowerCase().includes(q)).slice(0,6).forEach(m=>res.push({g:'Mods',l:m.name,sub:m.on?'On':'Off',i:'package',run:()=>{go('mods');openMod(m.modId)}}))}return res}
 function palR(){const it=palItems();S.pal.items=it;S.pal.i=Math.min(S.pal.i,Math.max(0,it.length-1));let g='',h='';it.forEach((x,i)=>{if(x.g!==g){g=x.g;h+=`<div class="palg">${g}</div>`}h+=`<button class="palo ${i===S.pal.i?'on':''}" role="option" aria-selected="${i===S.pal.i}" data-a="palRun" data-v="${i}">${x.av?av(x.av,24):ic(x.i,17)}${esc(x.l)}${x.sub?`<small>${esc(x.sub)}</small>`:''}</button>`});$('#palr').innerHTML=h||'<div class="empty">No results.</div>';$('#palr .palo.on')?.scrollIntoView({block:'nearest'})}
-function restartDlg(){closeDrawer();const d=S.mods?modDiff().length:0;modal(`<header><span class="mi rose">${ic('restart',20)}</span><div><h2>Restart the server</h2><div class="mut sm"><span data-live="players"></span> players online are disconnected.${d?` Your ${d} unapplied mod change${d>1?'s are':' is'} not included — apply them first.`:''}</div></div></header>
- <footer><button class="btn gh" data-a="closeModal">Cancel</button>${canSave()?`<button class="btn" data-a="doRestart" title="Restart right away. Anything built or moved since the newest save is lost.">Restart without saving</button><button class="btn pri" data-a="doSaveRestart" title="Saves the world first and restarts once the server confirms it. If the save fails, nothing is restarted.">Save, then restart</button>`:'<button class="btn pri" data-a="doRestart">Restart now</button>'}</footer>`);paint()}
+/* Restart popup: one choice per way to restart. Fresh start opens its warning and needs the box ticked */
+function restartDlg(){if(S.phase){toast('The server is already busy: '+S.phase.label.toLowerCase()+'.');return}
+ closeDrawer();const d=S.mods?modDiff().length:0,on=online(),sv=S.saves||{},save=canSave(),nocmd=on&&S.noSaveCmd&&sv.enabled!==false;
+ const opt=(k,icon,l,txt,o={})=>`<label class="ropt r-${k}${o.off?' off':''}"${o.tip?` title="${o.tip}"`:''}><input type="radio" name="rs" value="${k}" data-ch="rsPick"${o.on?' checked':''}${o.off?' disabled':''}><span class="ropt-i">${ic(icon,20)}</span><span class="ropt-t"><b>${l}${o.tag?`<em>${o.tag}</em>`:''}</b><span>${txt}</span></span><span class="ropt-d" aria-hidden="true"></span></label>`;
+ const back=sv.newest?`the newest save (<span data-live="savenew">${esc(ago(sv.newest))}</span>)`:'the newest save';
+ modal(`<header><span class="mi rose">${ic('restart',20)}</span><div><h2>Restart the server</h2><div class="mut sm">${on?'<b data-live="players"></b> players online will be disconnected.':'The server isn\'t answering right now.'}</div></div></header>
+ <div class="bdy rs">${d?`<div class="rsnote">${ic('alert',16)}<span>${d} mod change${d>1?'s are':' is'} not applied yet and won't be included.</span></div>`:''}
+  <div class="ropts" role="radiogroup" aria-label="How to restart">
+  ${save||nocmd?opt('save','save','Save, then restart',nocmd?'Not available: the server has no save command yet.':'Keeps all progress. If the save fails, nothing restarts.',{on:save,off:nocmd,tag:save?'Recommended':'',tip:'Asks the server to save the world and restarts it once the save is confirmed.'}):''}
+  ${opt('now','bolt',save||nocmd?'Restart without saving':'Restart',`Goes back to ${back}.`,{on:!save,tip:'Sends the restart right away.'})}
+  ${isMod()?opt('fresh','undo','Fresh start','Begins a brand-new campaign. The current saves are archived.',{tip:'Stops the server, waits for its last save, moves this scenario\'s saves to panel/save-archive and starts it again.'}):''}</div>
+  <div class="rsfresh" id="rsfresh" hidden></div></div>
+ <footer><button class="btn gh" data-a="closeModal">Cancel</button><button class="btn pri" data-a="rsGo" id="rsgo"></button></footer>`);rsSync();paint()}
+function rsSync(){const k=($('input[name=rs]:checked')||{}).value,f=$('#rsfresh'),b=$('#rsgo');if(!f||!b)return;const fr=k==='fresh';f.hidden=!fr;if(fr&&!f.innerHTML)rsFresh();
+ b.textContent=k==='save'?'Save and restart':fr?'Start fresh campaign':'Restart now';b.className='btn '+(fr?'dan solid':'pri');b.disabled=fr&&!$('#rsok')?.checked}
+async function rsFresh(){const f=$('#rsfresh');f.innerHTML='<div class="mut sm">Looking up the saves…</div>';const r=await call('fresh_start_info');if(!f.isConnected)return;
+ if(!r.ok){f.innerHTML=`<div class="mut sm">Couldn't look up the saves. ${esc(r.error||'')}</div>`;return}
+ const name=(r.scenario||'').replace(/^\{[0-9A-Fa-f]{16}\}/,'').split('/').pop().replace(/\.conf$/,'')||'this scenario';
+ f.innerHTML=`<b>${ic('alert',17)}Everyone loses this campaign's progress</b><div>Bases, structures, vehicles and supplies in <b>${esc(name)}</b> start over.</div>
+ <div class="mut" title="To undo it, stop the server and move the folder from panel/save-archive back to profile/profile/.save/game.">${r.points?`${r.points} save point${r.points===1?'':'s'} (newest ${esc(ago(r.newest))}) will be moved to <span class="mono">panel/save-archive</span>, not deleted.`:'There are no saves yet, so nothing will be moved.'}</div>
+ <label><input type="checkbox" id="rsok" data-ch="freshOk"> I understand the campaign starts over for everyone</label>`}
 function showGate(msg){$('#gate').hidden=false;if(msg)$('#gatemsg').textContent=msg}
 
 /* ================= actions ================= */
@@ -974,21 +995,12 @@ const A2={
  range:t=>{S.range=t.dataset.v;S.hov=null;$$('[data-a=range]').forEach(b=>{b.classList.toggle('on',b.dataset.v===S.range);b.setAttribute('aria-pressed',b.dataset.v===S.range)});$('#ctip').hidden=true;loadHist()},
  dismiss:t=>{S.dismissed.add(t.dataset.v);buildAlerts();paint()},
  qpRefresh:()=>qpStatus(),
- restartDlg,doRestart:()=>{closeModal();srvCmd('restart')},doSaveRestart:()=>{closeModal();saveRestart()},
+ restartDlg,doRestart:()=>{closeModal();srvCmd('restart')},
  stopDlg:()=>{modal(`<header><span class="mi bad">${ic('stop',20)}</span><div><h2>Stop the server</h2><div class="mut sm"><span data-live="players"></span> players are disconnected. It stays off until someone starts it or a scheduled restart runs.</div></div></header><footer><button class="btn gh" data-a="closeModal">Cancel</button><button class="btn dan solid" data-a="doStop">Stop server</button></footer>`);paint()},
  doStop:()=>{closeModal();srvCmd('stop')},startSrv:()=>srvCmd('start'),
  /* fresh start + Everdead save checks */
- freshDlg:async()=>{closeDrawer();closePop();modal(`<header><span class="mi bad">${ic('undo',20)}</span><div><h2>Fresh start</h2><div class="mut sm">Looking up the saves…</div></div></header>`);
-  const r=await call('fresh_start_info');if(!r.ok){closeModal();return}
-  const name=(r.scenario||'').replace(/^\{[0-9A-Fa-f]{16}\}/,'').split('/').pop().replace(/\.conf$/,'')||'this scenario';
-  const what=r.points?`<b>${r.points}</b> save point${r.points===1?'':'s'}, newest ${esc(ago(r.newest))}`:'No saves yet, so nothing will be moved';
-  modal(`<header><span class="mi bad">${ic('undo',20)}</span><div><h2>Fresh start: ${esc(name)}</h2><div class="mut sm">Restarts the server with a brand-new campaign.</div></div></header>
-  <div class="bdy"><div class="fwarn" role="alert">${ic('alert',18)}<div><b>Everyone loses this campaign's progress.</b><span>Captured bases, built structures, vehicles and supplies are reset. <span data-live="players"></span> players online are disconnected.</span></div></div><div class="fsteps"><div title="Sends Stop to qPanel, like the Stop button.">${ic('stop',16)}<span>Stop the server</span></div><div title="Waits ${FRESH_WAIT} seconds after the server stops answering, so its last save is fully written before anything is moved.">${ic('clock',16)}<span>Wait ${FRESH_WAIT} s for its last save</span></div><div title="Moves profile/.save/game/${esc(scenarioGuid(r.scenario))}-… to panel/save-archive/&lt;date&gt;-&lt;you&gt;__… on the server. Nothing is deleted.">${ic('package',16)}<span>Move the saves to <span class="mono">panel/save-archive</span></span></div><div title="Sends Start to qPanel. The server finds no saves and begins a new campaign.">${ic('play',16)}<span>Start the server</span></div></div>
-  <div class="card fsav" title="What gets moved: the save folders for this scenario only. Saves of other scenarios stay where they are.">${ic('history',16)}<span>${what}</span></div>
-  <div class="dim sm" style="margin-top:10px">To undo it, stop the server and move the folder back from <span class="mono">panel/save-archive</span> to <span class="mono">profile/profile/.save/game</span>.</div>
-  <label class="fsok"><input type="checkbox" data-ch="freshOk"> I understand the campaign starts over for everyone</label></div>
-  <footer><button class="btn gh" data-a="closeModal">Cancel</button><button class="btn dan solid" data-a="doFresh" id="freshgo" disabled>Fresh start</button></footer>`);paint()},
- doFresh:async()=>{if($('#freshgo')?.disabled)return;closeModal();const up=online();const r=await call('server_command','stop');if(!r.ok)return;
+ rsGo:()=>{const k=($('input[name=rs]:checked')||{}).value;if($('#rsgo')?.disabled)return;if(k==='fresh'){A2.doFresh();return}closeModal();if(k==='save')saveRestart();else srvCmd('restart')},
+ doFresh:async()=>{closeModal();const up=online();const r=await call('server_command','stop');if(!r.ok)return;
   S.phase={kind:'fresh',t0:Date.now(),down:!up,downAt:up?0:Date.now(),label:up?'Stopping':'Waiting for the last save'};paint(true);toast('Fresh start: stopping the server.')},
  savesCheck:async t=>{if(t){t.disabled=true}S.savesAt=0;await loadSaves(true);toast(S.saves&&S.saves.error?S.saves.error:S.saves&&S.saves.enabled?({ok:'Checked: world saves are working.',warn:'Checked: see the warnings on the card.',bad:'Checked: progress is not being saved.'})[S.saves.status]:'Save checks are off.',{k:S.saves&&S.saves.status==='bad'?'bad':'info'})},
  featDlg:async()=>{closePop();const r=await call('features');if(!r.ok)return;const v=r.everdead_saves;const cur=v===true?'on':v===false?'off':'auto';
@@ -1164,7 +1176,7 @@ document.addEventListener('input',e=>{const t=e.target,k=t.dataset.in;if(!k)retu
  else if(k==='fxq'){FX.q=t.value;$('#fxlist').innerHTML=listH()}
  else if(k==='fxnote'){const c=curTab();if(c)c.note=t.value}
  else if(k==='cmd'){const v=t.value.trim().toLowerCase(),sg=$('#sugg');const m=v?CMDS.filter(c=>c[0].startsWith(v)&&c[0]!==v):[];S.sugI=0;if(!m.length){sg.hidden=true;return}sg.hidden=false;sg.innerHTML=m.map((c,i)=>`<button class="${i?'':'on'}" data-a="sug" data-v="${c[0]}"><code>${c[0]}</code><span>${esc(c[1])}</span></button>`).join('')}});
-document.addEventListener('change',e=>{const t=e.target,k=t.dataset.ch;if(!k)return;if(k==='freshOk'){const b=$('#freshgo');if(b)b.disabled=!t.checked;return}if(k==='featPick'){const v=t.value;call('set_feature','everdead_saves',v==='auto'?'auto':v==='on').then(r=>{if(r.ok){toast(r.message);S.savesAt=0;S.saves=null;loadSaves(true)}});return}if(k==='wsJump'){wsGo(+t.value);return}if(k==='wsSort'){S.wsSort=t.value;wsLoad(S.wq||'',1);return}
+document.addEventListener('change',e=>{const t=e.target,k=t.dataset.ch;if(!k)return;if(k==='freshOk'||k==='rsPick'){rsSync();return}if(k==='featPick'){const v=t.value;call('set_feature','everdead_saves',v==='auto'?'auto':v==='on').then(r=>{if(r.ok){toast(r.message);S.savesAt=0;S.saves=null;loadSaves(true)}});return}if(k==='wsJump'){wsGo(+t.value);return}if(k==='wsSort'){S.wsSort=t.value;wsLoad(S.wq||'',1);return}
  if(k==='sel'){const id=t.dataset.v;t.checked?S.sel.add(id):S.sel.delete(id);t.closest('tr').classList.toggle('sel',t.checked);$('#bulk').innerHTML=bulk()}
  else if(k==='selAll'){S.players.forEach(p=>t.checked?S.sel.add(p.id):S.sel.delete(p.id));$('#pbody').innerHTML=pRows();$('#bulk').innerHTML=bulk()}
  else if(k==='bcust'){custBan()}

@@ -1,6 +1,7 @@
 """Custom title bar support: the main window has no Windows frame (so high contrast can't restyle it),
 and the page asks Windows to move, resize, minimise and maximise it through these helpers."""
 import ctypes
+import json
 import sys
 import uuid
 
@@ -58,6 +59,53 @@ def hide_on_close(window, hide, quitting):
             _on_ui(form, hide)
     form.FormClosing += closing
     form.MinimizeBox = False
+
+
+def remember(window, file):
+    """Open the window at the size and place it had last time, and keep noting them in file.
+    Call this before the window is shown (it then runs on the window's own thread)."""
+    if sys.platform != "win32" or window.native is None:
+        return
+    import System.Windows.Forms as WF
+    from System.Drawing import Rectangle
+    form, normal, full = window.native, WF.FormWindowState.Normal, WF.FormWindowState.Maximized
+    last = {}
+
+    def restore():
+        d = json.loads(file.read_text("utf-8"))
+        r = Rectangle(*(int(d[k]) for k in "xywh"))
+        area = WF.Screen.FromRectangle(r).WorkingArea       # the nearest screen, if the old one is gone
+        w = min(max(r.Width, form.MinimumSize.Width), area.Width)
+        h = min(max(r.Height, form.MinimumSize.Height), area.Height)
+        form.StartPosition = WF.FormStartPosition.Manual
+        form.Bounds = Rectangle(max(area.Left, min(r.X, area.Right - w)), max(area.Top, min(r.Y, area.Bottom - h)), w, h)
+        if d.get("max"):
+            form.MaximizedBounds = area
+            form.WindowState = full
+
+    def save(*_):
+        try:
+            state = form.WindowState
+            r = form.Bounds if state == normal else form.RestoreBounds
+            now = {"x": r.X, "y": r.Y, "w": r.Width, "h": r.Height,
+                   "max": last.get("max", False) if state == WF.FormWindowState.Minimized else state == full}
+            if now != last:
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text(json.dumps(now), "utf-8")
+                last.clear()
+                last.update(now)
+        except Exception as e:  # noqa: BLE001 - only the window size
+            print(f"[window size] {e}", flush=True)
+
+    try:
+        restore()
+    except FileNotFoundError:
+        pass                                                # first start
+    except Exception as e:  # noqa: BLE001 - a broken file just means the standard size
+        print(f"[window size] {e}", flush=True)
+    last["max"] = form.WindowState == full
+    form.ResizeEnd += save                                  # after a move or resize with the mouse
+    form.FormClosing += save
 
 
 def grab(window, where):
