@@ -16,7 +16,7 @@ import webview
 
 from . import __version__, net, settings, update, workshop
 from .tracker import Tracker
-from .files import Conflict, Files, json_changes, text_changes
+from .files import Conflict, Files, json_changes, scenario_guid, text_changes
 from .qpanel import PERMISSIONS, NeedsPerson, QPanel, SubUsers
 
 UI = pathlib.Path(__file__).with_name("ui") / "index.html"
@@ -335,6 +335,138 @@ class Api:
     def _need_sftp(self):
         if self._role != "modder":
             raise RuntimeError("This needs a Modder account (SFTP access).")
+
+    # ------------------------------------------------------------------ fresh start
+    @action
+    def fresh_start_info(self):
+        """The running scenario and its save points, for the Fresh start dialog."""
+        self._need_sftp()
+        scenario = (self._files.server_config().get("game") or {}).get("scenarioId", "")
+        return _ok(scenario=scenario, **self._files.save_info(scenario))
+
+    @action
+    def fresh_start_archive(self):
+        """Step 2 of Fresh start, once the server is stopped: move the scenario's saves to panel/save-archive."""
+        self._need_sftp()
+        if (net.a2s_info() or {}).get("name"):
+            raise RuntimeError("The server is still answering. Fresh start only moves the saves once it has stopped.")
+        scenario = (self._files.server_config().get("game") or {}).get("scenarioId", "")
+        kept = self._files.archive_save(scenario)
+        self._record("fresh_start", scenario=scenario, kept=kept)
+        n = len(kept)
+        return _ok(kept=kept, message=f"Saves moved to panel/save-archive ({n} folder{'s' if n != 1 else ''})."
+                   if n else "There were no saves for this scenario.")
+
+    # ------------------------------------------------------------------ Everdead save checks (mod-specific)
+    def _features(self) -> dict:
+        try:
+            return self._files.read_json(FEATURES, {}) or {}
+        except Exception:  # noqa: BLE001 - missing or unreadable: fall back to automatic
+            return {}
+
+    @action
+    def features(self):
+        self._need_sftp()
+        return _ok(**self._features())
+
+    @action
+    def set_feature(self, key, on):
+        self._need_sftp()
+        if key not in FEATURE_KEYS:
+            raise ValueError(key)
+        f = self._features()
+        if on is None or on == "auto":
+            f.pop(key, None)
+            word = "set to automatic"
+        else:
+            f[key] = bool(on)
+            word = "turned on" if on else "turned off"
+        self._files.write_json(FEATURES, f)
+        self._record("feature", key=key, on="auto" if key not in f else f[key])
+        return _ok(message=f"{FEATURE_KEYS[key]} {word} for the whole team.", **f)
+
+    @action
+    def save_health(self, fresh=False):
+        """Is the Everdead save fix doing its job? Checks the mod list, Workshop versions, the newest save and the console."""
+        self._need_sftp()
+        game = self._files.server_config().get("game") or {}
+        scenario = game.get("scenarioId", "")
+        mods = [m for m in game.get("mods") or [] if isinstance(m, dict)]
+        ids = [str(m.get("modId", "")).upper() for m in mods]
+        is_everdead = scenario_guid(scenario) == EVERDEAD_SCENARIO
+        enabled = self._features().get("everdead_saves")
+        auto = enabled is None
+        if auto:
+            enabled = is_everdead or FIX_MOD in ids
+        if not enabled:
+            return _ok(enabled=False, auto=auto, scenario=scenario)
+
+        checks = []
+        def add(k, name, st, tip):
+            checks.append({"k": k, "name": name, "st": st, "tip": tip})
+
+        if not is_everdead:
+            add("warn", "Scenario", "Not Everdead",
+                "The server isn't running Project Outbreak Everdead, so the save fix does nothing right now. "
+                "Turn these checks off in Panelito features if you no longer use it.")
+        if FIX_MOD not in ids:
+            add("bad", "Save fix mod", "Not in mod list",
+                f"Everdead Persistence Fix ({FIX_MOD}) isn't in the server's mod list. Without it Everdead only "
+                "saves the time of day and the weather: captured bases and built structures are lost on every restart.")
+        elif EVERDEAD in ids and ids.index(FIX_MOD) < ids.index(EVERDEAD):
+            add("warn", "Save fix mod", "Before Everdead",
+                "The fix is listed before Everdead. The game sorts mods by their dependencies, so this usually "
+                "still works, but keeping the fix after Everdead in the list is the tested setup.")
+        else:
+            add("ok", "Save fix mod", "In mod list", "Everdead Persistence Fix is loaded, after Everdead.")
+
+        info = workshop.many([EVERDEAD, FIX_MOD, INFECTION], bool(fresh))
+        for mid, label in ((EVERDEAD, "Everdead"), (FIX_MOD, "Save fix"), (INFECTION, "Infection mod")):
+            pinned = next((str(m.get("version") or "") for m in mods if str(m.get("modId", "")).upper() == mid), "")
+            have = pinned or (info.get(mid) or {}).get("version", "")
+            if not have:
+                add("warn", f"{label} version", "Unknown",
+                    "The Workshop didn't answer, so Panelito couldn't check whether this mod changed since the fix was tested.")
+            elif have == TESTED[mid]:
+                add("ok", f"{label} version", have, f"Same version the save fix was tested with ({TESTED[mid]}).")
+            else:
+                add("warn", f"{label} version", f"{have} (tested {TESTED[mid]})",
+                    f"This mod changed since the save fix was tested with {TESTED[mid]}. It probably still works: "
+                    "the Save size check below shows it. If saves shrink to under 5 KB or the console shows save "
+                    "errors, the fix needs updating." + (" The server uses this pinned version." if pinned else ""))
+        gv = (net.a2s_info() or {}).get("version", "")
+        if gv:
+            same = gv == TESTED_GAME
+            add("ok" if same else "warn", "Game version", gv if same else f"{gv} (tested {TESTED_GAME})",
+                "Same game version the fix was tested with." if same else
+                "Arma Reforger updated since the fix was tested. Game updates can change the save system. "
+                "Watch the Save size check after the next restart.")
+
+        save = self._files.save_info(scenario)
+        nb = save.get("newest_bytes", 0)
+        if not save.get("points"):
+            add("warn", "Save size", "No saves yet",
+                "The server hasn't saved this scenario yet. The first save happens about 10 minutes after start.")
+        elif nb < SMALL_SAVE:
+            add("bad", "Save size", f"{nb / 1024:.1f} KB",
+                f"The newest save is only {nb / 1024:.1f} KB. That's what Everdead saves without the fix "
+                "(time and weather only). With the fix working a save is around 70 KB or more. The fix isn't taking effect.")
+        else:
+            add("ok", "Save size", f"{nb / 1024:.0f} KB",
+                f"The newest save is {nb / 1024:.0f} KB, so it holds the world: bases, structures and vehicles.")
+
+        log = self._files.persistence_log()
+        if log.get("errors"):
+            add("bad", "Console", f"{len(log['errors'])} save error{'s' if len(log['errors']) != 1 else ''}",
+                "The server console reports save errors:\n" + "\n".join(log["errors"][-3:]))
+        elif log.get("file"):
+            add("ok", "Console", "No save errors",
+                "No [PERSISTENCE] errors in the current console log." +
+                (" The last restart restored the saved session." if log.get("restored") else ""))
+
+        worst = "bad" if any(c["k"] == "bad" for c in checks) else "warn" if any(c["k"] == "warn" for c in checks) else "ok"
+        return _ok(enabled=True, auto=auto, scenario=scenario, status=worst, checks=checks,
+                   points=save.get("points", 0), newest=save.get("newest", ""), newest_bytes=nb)
 
     # ------------------------------------------------------------------ v0.3: mods
     @action
@@ -889,6 +1021,13 @@ class Api:
 NOTES = f"{settings.PANEL_DIR}/notes.json"
 MODS_OFF = f"{settings.PANEL_DIR}/mods-off.json"
 PRESETS = f"{settings.PANEL_DIR}/presets.json"
+FEATURES = f"{settings.PANEL_DIR}/features.json"           # team-wide on/off for mod-specific features
+FEATURE_KEYS = {"everdead_saves": "Everdead save checks"}
+EVERDEAD, FIX_MOD, INFECTION = "C74E92A1D8B3056F", "A03B36DDDB30C93D", "7B763100BAFA1F9A"
+EVERDEAD_SCENARIO = "9A5C83F1E4D20002"
+TESTED = {EVERDEAD: "0.2.9", FIX_MOD: "1.0.0", INFECTION: "1.4.9"}   # versions the save fix was tested with
+TESTED_GAME = "1.9.0.42"
+SMALL_SAVE = 5_000      # bytes: Everdead's own saves (time and weather only) are under 1 KB, working ones ~76 KB
 LOCAL_NOTES = settings.LOCAL_DIR / "notes.json"
 CFG_FIELDS = {
     "game.name": str, "game.password": str, "game.maxPlayers": int, "game.visible": bool,

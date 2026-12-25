@@ -56,4 +56,36 @@ if (/[?&]demo\b/.test(location.search)) {
     owner_add: n => ok({ password: 'Demo-pass-123', message: n + ' added.', warning: '' }), owner_remove: n => ok({ message: 'Removed.' }),
     owner_set_group: () => ok(), owner_set_active: () => ok(), owner_set_identity: () => ok({ message: 'Saved.' }), owner_remove_admin_id: () => ok({ message: 'Removed.' }),
   };
+  // Fresh start + Everdead save checks. ?savesbad shows a broken setup (fix missing, tiny save);
+  // stop/start make the demo server go down and come back so the Fresh start steps can be watched.
+  const A = window.DEMO_API, now = () => Date.now() / 1e3;
+  let srv = { down: false, upAt: 0 }, feat = {}, points = 14, savesBad = /[?&]savesbad\b/.test(location.search);
+  const dash0 = A.dashboard, cmd0 = A.server_command;
+  A.dashboard = async () => { const r = await dash0(); if (srv.down && !(srv.upAt && now() > srv.upAt)) r.a2s = {}; else srv.down = false; return r; };
+  A.server_command = w => { if (w === 'stop') { srv = { down: true, upAt: 0 }; } else if (w === 'start') { srv = { down: true, upAt: now() + 12 }; } else { srv = { down: true, upAt: now() + 18 }; } return cmd0(w); };
+  A.fresh_start_info = () => ok({ scenario: '{9A5C83F1E4D20002}Missions/ProjectOutbreakEverdead.conf', guid: '9A5C83F1E4D20002', folders: ['9A5C83F1E4D20002-ProjectOutbreakEverdead'], points, newest: new Date(Date.now() - 4.2e5).toISOString() });
+  A.fresh_start_archive = () => { const n = points ? 1 : 0; points = 0; return wait({ ok: true, kept: n ? ['74.63.225.58_2000/panel/save-archive/20261225-101500-donpiloto__9A5C83F1E4D20002-ProjectOutbreakEverdead'] : [], message: n ? 'Saves moved to panel/save-archive (1 folder).' : 'There were no saves for this scenario.' }, 900); };
+  A.features = () => ok({ ...feat });
+  A.set_feature = (k, on) => { if (on === 'auto') delete feat[k]; else feat[k] = on; return ok({ message: `Everdead save checks ${on === 'auto' ? 'set to automatic' : on ? 'turned on' : 'turned off'} for the whole team.`, ...feat }); };
+  A.save_health = () => {
+    if (feat.everdead_saves === false) return ok({ enabled: false, auto: false });
+    const c = (k, name, st, tip) => ({ k, name, st, tip });
+    const checks = savesBad ? [
+      c('bad', 'Save fix mod', 'Not in mod list', 'Everdead Persistence Fix (A03B36DDDB30C93D) isn\'t in the server\'s mod list. Without it Everdead only saves the time of day and the weather: captured bases and built structures are lost on every restart.'),
+      c('warn', 'Everdead version', '0.3.0 (tested 0.2.9)', 'This mod changed since the save fix was tested with 0.2.9. It probably still works: the Save size check below shows it. If saves shrink to under 5 KB or the console shows save errors, the fix needs updating.'),
+      c('ok', 'Save fix version', '1.0.0', 'Same version the save fix was tested with (1.0.0).'),
+      c('ok', 'Infection mod version', '1.4.9', 'Same version the save fix was tested with (1.4.9).'),
+      c('ok', 'Game version', '1.9.0.42', 'Same game version the fix was tested with.'),
+      c('bad', 'Save size', '0.6 KB', 'The newest save is only 0.6 KB. That\'s what Everdead saves without the fix (time and weather only). With the fix working a save is around 70 KB or more. The fix isn\'t taking effect.'),
+      c('ok', 'Console', 'No save errors', 'No [PERSISTENCE] errors in the current console log.')] : [
+      c('ok', 'Save fix mod', 'In mod list', 'Everdead Persistence Fix is loaded, after Everdead.'),
+      c('ok', 'Everdead version', '0.2.9', 'Same version the save fix was tested with (0.2.9).'),
+      c('ok', 'Save fix version', '1.0.0', 'Same version the save fix was tested with (1.0.0).'),
+      c('warn', 'Infection mod version', '1.5.0 (tested 1.4.9)', 'This mod changed since the save fix was tested with 1.4.9. It probably still works: the Save size check below shows it. If saves shrink to under 5 KB or the console shows save errors, the fix needs updating.'),
+      c('ok', 'Game version', '1.9.0.42', 'Same game version the fix was tested with.'),
+      points ? c('ok', 'Save size', '76 KB', 'The newest save is 76 KB, so it holds the world: bases, structures and vehicles.') : c('warn', 'Save size', 'No saves yet', 'The server hasn\'t saved this scenario yet. The first save happens about 10 minutes after start.'),
+      c('ok', 'Console', 'No save errors', 'No [PERSISTENCE] errors in the current console log. The last restart restored the saved session.')];
+    const status = checks.some(x => x.k === 'bad') ? 'bad' : checks.some(x => x.k === 'warn') ? 'warn' : 'ok';
+    return wait({ ok: true, enabled: true, auto: !('everdead_saves' in feat), status, checks, points, newest: points ? new Date(Date.now() - 4.2e5).toISOString() : '', newest_bytes: points ? 77800 : 0 }, 500);
+  };
 }

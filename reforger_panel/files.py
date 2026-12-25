@@ -31,6 +31,17 @@ def backoff_seconds(fails: int) -> int:
     return min(30 * 2 ** max(0, fails - 1), 300)
 
 
+SAVE_ROOT = f"{settings.PROFILE_DIR}/profile/.save/game"
+
+
+def scenario_guid(scenario: str) -> str:
+    """'{9A5C83F1E4D20002}Missions/ProjectOutbreakEverdead.conf' -> '9A5C83F1E4D20002'.
+    The game keeps that scenario's save points in .save/game/<GUID>-<name>, with the name tidied
+    (21_GM_Eden becomes 21-GM-Eden), so folders are matched by the GUID, not by the whole name."""
+    m = re.match(r"^\{([0-9A-Fa-f]{16})\}", (scenario or "").strip())
+    return m.group(1).upper() if m else ""
+
+
 def _file_id(path: str) -> str:
     return path.strip("/").replace("/", "__")
 
@@ -552,6 +563,88 @@ class Files:
 
     def read_raw(self, path) -> bytes:
         return self.run(self._read_bytes(path), timeout=600)
+
+    # ------------------------------------------------------------------ fresh start (scenario saves)
+    async def _save_folders(self, guid: str) -> list[str]:
+        s = await self._s()
+        if not guid or not await self._exists(SAVE_ROOT):
+            return []
+        return sorted(e.filename for e in await s.readdir(SAVE_ROOT)
+                      if e.filename.upper().startswith(guid + "-"))
+
+    def save_info(self, scenario: str) -> dict:
+        """The scenario's save folders on the server: how many save points, and the newest one's time."""
+        guid = scenario_guid(scenario)
+
+        async def go():
+            s = await self._s()
+            folders, points, newest, newest_path = await self._save_folders(guid), 0, 0, ""
+            for f in folders:
+                for pt in await s.readdir(f"{SAVE_ROOT}/{f}"):
+                    if not pt.filename.startswith("playthrough"):
+                        continue
+                    for e in await s.readdir(f"{SAVE_ROOT}/{f}/{pt.filename}"):
+                        if e.filename.startswith("savepoint"):
+                            points += 1
+                            if (e.attrs.mtime or 0) >= newest:
+                                newest, newest_path = e.attrs.mtime or 0, f"{SAVE_ROOT}/{f}/{pt.filename}/{e.filename}"
+            size = await self._tree_size(newest_path) if newest_path else 0
+            stamp = datetime.datetime.fromtimestamp(newest).astimezone().isoformat(timespec="seconds") if newest else ""
+            return {"guid": guid, "folders": folders, "points": points, "newest": stamp, "newest_bytes": size}
+        return self.run(go())
+
+    async def _tree_size(self, path: str, depth: int = 3) -> int:
+        s = await self._s()
+        total = 0
+        for e in await s.readdir(path):
+            if e.filename in (".", ".."):
+                continue
+            if e.attrs.type == asyncssh.FILEXFER_TYPE_DIRECTORY:
+                if depth > 0:
+                    total += await self._tree_size(f"{path}/{e.filename}", depth - 1)
+            else:
+                total += e.attrs.size or 0
+        return total
+
+    def persistence_log(self, max_bytes=400_000) -> dict:
+        """[PERSISTENCE] lines from the end of the newest console.log: errors, and the last restore/save."""
+        async def go():
+            s = await self._s()
+            dirs = sorted(e.filename for e in await s.readdir(settings.LOGS_DIR) if e.filename.startswith("logs_"))
+            if not dirs:
+                return {"file": "", "errors": [], "restored": False, "last_save": ""}
+            path = f"{settings.LOGS_DIR}/{dirs[-1]}/console.log"
+            size = (await s.stat(path)).size or 0
+            async with s.open(path, "rb") as f:
+                await f.seek(max(0, size - max_bytes))
+                text = (await f.read()).decode("utf-8", "replace")
+            lines = [ln.strip() for ln in text.splitlines() if "PERSISTENCE" in ln]
+            errors = [ln for ln in lines if "(E)" in ln or "No progress will be saved" in ln][-5:]
+            saves = [ln for ln in lines if "Save completed successfully" in ln]
+            return {"file": dirs[-1], "errors": errors, "restored": any("Session restored" in ln for ln in lines),
+                    "last_save": saves[-1][:12].strip() if saves else ""}
+        return self.run(go())
+
+    def archive_save(self, scenario: str) -> list[str]:
+        """Move the scenario's save folders to panel/save-archive, so the next start begins fresh.
+
+        A move, not a delete: a folder can be put back by hand, while the server is stopped."""
+        guid = scenario_guid(scenario)
+        if not guid:
+            raise RuntimeError("Couldn't read the scenario ID in server_config.json.")
+
+        async def go():
+            s = await self._s()
+            stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+            kept = []
+            for f in await self._save_folders(guid):
+                await s.makedirs(f"{P}/save-archive", exist_ok=True)
+                dst = f"{P}/save-archive/{stamp}-{self._user.lower()}__{f}"
+                await s.rename(f"{SAVE_ROOT}/{f}", dst)
+                kept.append(dst)
+            await self._log("fresh-start", scenario=scenario, kept=kept)
+            return kept
+        return self.run(go(), timeout=120)
 
     # ------------------------------------------------------------------ server config / console
     def server_config(self) -> dict:
