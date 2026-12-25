@@ -75,14 +75,14 @@ if (/[?&]demo\b/.test(location.search)) {
     const checks = savesBad ? [
       c('bad', 'Save fix mod', 'Not in mod list', 'Everdead Persistence Fix (A03B36DDDB30C93D) isn\'t in the server\'s mod list. Without it Everdead only saves the time of day and the weather: captured bases and built structures are lost on every restart.'),
       c('warn', 'Everdead version', '0.3.0 (tested 0.2.9)', 'This mod changed since the save fix was tested with 0.2.9. It probably still works: the Save size check below shows it. If saves shrink to under 5 KB or the console shows save errors, the fix needs updating.'),
-      c('ok', 'Save fix version', '1.0.3', 'Same version the save fix was tested with (1.0.3).'),
+      c('ok', 'Save fix version', '1.0.4', 'Same version the save fix was tested with (1.0.4).'),
       c('ok', 'Infection mod version', '1.4.9', 'Same version the save fix was tested with (1.4.9).'),
       c('ok', 'Game version', '1.9.0.42', 'Same game version the fix was tested with.'),
       c('bad', 'Save size', '0.6 KB', 'The newest save is only 0.6 KB. That\'s what Everdead saves without the fix (time and weather only). With the fix working a save is around 70 KB or more. The fix isn\'t taking effect.'),
       c('ok', 'Console', 'No save errors', 'No [PERSISTENCE] errors in the current console log.')] : [
       c('ok', 'Save fix mod', 'In mod list', 'Everdead Persistence Fix is loaded, after Everdead.'),
       c('ok', 'Everdead version', '0.2.9', 'Same version the save fix was tested with (0.2.9).'),
-      c('ok', 'Save fix version', '1.0.3', 'Same version the save fix was tested with (1.0.3).'),
+      c('ok', 'Save fix version', '1.0.4', 'Same version the save fix was tested with (1.0.4).'),
       c('warn', 'Infection mod version', '1.5.0 (tested 1.4.9)', 'This mod changed since the save fix was tested with 1.4.9. It probably still works: the Save size check below shows it. If saves shrink to under 5 KB or the console shows save errors, the fix needs updating.'),
       c('ok', 'Game version', '1.9.0.42', 'Same game version the fix was tested with.'),
       points ? c('ok', 'Save size', '76 KB', 'The newest save is 76 KB, so it holds the world: bases, structures and vehicles.') : c('warn', 'Save size', 'No saves yet', 'The server hasn\'t saved this scenario yet. The first save happens about 10 minutes after start.'),
