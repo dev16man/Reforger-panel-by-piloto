@@ -393,7 +393,7 @@ const atBottom=el=>el.scrollHeight-el.scrollTop-el.clientHeight<24;
 document.addEventListener('scroll',e=>{const g=e.target;if(g&&g.id==='minicon'){const f=atBottom(g);if(f!==S.miniFollow){S.miniFollow=f;const b=$('#minifol');if(b)b.hidden=f}return}if(!g||g.id!=='log')return;const f=atBottom(g);if(f===S.follow)return;S.follow=f;const b=$('[data-a=follow]');if(b){b.classList.toggle('on',f);b.setAttribute('aria-pressed',f)}},true);
 const lineH=l=>noise(l)?'':l.tag||l.k==='cmd'?`<div class="ln k-${l.k}"><span class="ts">${l.t}</span><span class="tg">${esc(l.tag)}</span><span class="msg">${hl(l.m)}</span></div>`:`<div class="ln raw k-${l.k}"><span class="ts">${l.t}</span><span class="msg">${hl(l.m)}</span></div>`;
 const conLines=()=>{const ls=S.lines.filter(passF).slice(-800);return ls.length?ls.map(lineH).join(''):`<div class="empty">${S.lines.length?'No lines match.':'Waiting for the log…'}</div>`};
-const CMDS=[['#players','List everyone online with their Identity IDs'],['#kick','#kick <player #> — remove a player'],['#ban create','#ban create <player #> <seconds> <reason>'],['#ban list','Show bans, one page at a time'],['#ban remove','#ban remove <Identity ID>'],['#restart','Reload the scenario; players stay connected'],['#shutdown','Stop the server process; the host starts it again'],['#logout','Log the panel out of RCON admin']];
+const CMDS=[['#players','List everyone online with their Identity IDs'],['#kick','#kick <player #> — remove a player'],['#ban create','#ban create <player #> <seconds> <reason>'],['#ban list','Show bans, one page at a time'],['#ban remove','#ban remove <Identity ID>'],['#shutdown','Restart the server: it stops, and the host starts it again'],['#cocsaves','List the saves on the server'],['#cocload','#cocload <save> — go back to an older save'],['#logout','Log the panel out of RCON admin']];
 function vConsole(){return `
  <div class="ph"><div class="grow"><h1>Console</h1><div class="sub"><span class="mono" data-live="logfile"></span> · new lines every 2 seconds</div></div>
   <div class="cstat cstat2" aria-label="This session"><div><b data-live="cnt-all"></b><span>Lines</span></div><div><b data-live="cwarn" style="color:var(--warn)"></b><span>Warnings</span></div><div><b data-live="cerr" style="color:var(--bad)"></b><span>Errors</span></div></div></div>
@@ -407,7 +407,12 @@ function vConsole(){return `
   <div class="cmdbar"><span class="pr" aria-hidden="true">›</span><input class="in" id="cmd" data-in="cmd" placeholder="RCON command, e.g. #players" autocomplete="off" aria-label="RCON command"><button class="btn pri" data-a="sendCmd">Send</button>${['#players','#ban list'].map(c=>`<button class="btn" data-a="qcmd" data-v="${c}" title="Run ${c}">${c}</button>`).join('')}<div class="sugg" id="sugg" hidden></div></div>
   <div class="dim sm">Tab completes · ↑ ↓ history · every command is logged with your name. Passwords in the log are hidden.</div>
  </div></div>`}
-async function runCmd(c){c=c.trim();if(!c)return;S.cmdHist.push(c);S.hi=S.cmdHist.length;addText('');S.lines.push({t:clk(),tag:'YOU',m:c,k:'cmd'});if(S.view==='console'){const g=$('#log');g.insertAdjacentHTML('beforeend',lineH(S.lines[S.lines.length-1]));g.scrollTop=1e9}
+// Two commands change the world for everyone, so they ask first. #restart started a new, empty world on this server once.
+function cmdAsk(c){const ld=c.match(/^#?cocload\s+(\d\S*)/i);if(!ld&&!/^#?restart\b/i.test(c))return false;S.askCmd=c;
+ if(ld)modal(`<header><span class="mi warn">${ic('alert',20)}</span><div><h2>Go back to save ${esc(ld[1])}?</h2><div class="mut sm">The world restarts for everyone, and anything done since that save is undone.<br><br>If it's the wrong one, you can load another from <b>#cocsaves</b>, but the server only keeps the newest saves.</div></div></header><footer><button class="btn gh" data-a="closeModal">Cancel</button><button class="btn dan solid" data-a="cmdAnyway">Load this save</button></footer>`);
+ else modal(`<header><span class="mi warn">${ic('alert',20)}</span><div><h2>#restart can wipe the world</h2><div class="mut sm">It can start a new, empty world, without the captured bases and structures.<br><br>To restart the server and keep the world, use <b>#shutdown</b>. The host starts it again by itself.</div></div></header><footer><button class="btn dan" data-a="cmdAnyway">Send #restart anyway</button><button class="btn pri" data-a="closeModal">Cancel</button></footer>`);
+ return true}
+async function runCmd(c,sure){c=c.trim();if(!c)return;if(!sure&&cmdAsk(c))return;S.cmdHist.push(c);S.hi=S.cmdHist.length;addText('');S.lines.push({t:clk(),tag:'YOU',m:c,k:'cmd'});if(S.view==='console'){const g=$('#log');g.insertAdjacentHTML('beforeend',lineH(S.lines[S.lines.length-1]));g.scrollTop=1e9}
  const r=await call('rcon_command',c);if(r.ok){const out=(r.output||'(no answer)').split(/\r?\n/).filter(Boolean).map(m=>({t:clk(),tag:'RCON',m,k:'rcon'}));S.lines.push(...out);if(S.view==='console'){const g=$('#log');g.insertAdjacentHTML('beforeend',out.map(lineH).join(''));g.scrollTop=1e9}}}
 
 /* ================= PLAYERS ================= */
@@ -1064,7 +1069,7 @@ const A2={
  conF:t=>{S.conF=t.dataset.v;$$('[data-a=conF]').forEach(b=>b.classList.toggle('on',b.dataset.v===S.conF));$('#log').innerHTML=conLines();$('#log').scrollTop=1e9},
  follow:t=>{S.follow=!S.follow;t.classList.toggle('on',S.follow);t.setAttribute('aria-pressed',S.follow);if(S.follow)$('#log').scrollTop=1e9},
  pauseCon:t=>{S.paused=!S.paused;t.innerHTML=S.paused?ic('play',14)+'Resume':ic('pause',14)+'Pause';if(!S.paused){$('#log').innerHTML=conLines();$('#log').scrollTop=1e9}},
- sendCmd:()=>{const i=$('#cmd');runCmd(i.value);i.value='';$('#sugg').hidden=true},qcmd:t=>runCmd(t.dataset.v),
+ sendCmd:()=>{const i=$('#cmd');runCmd(i.value);i.value='';$('#sugg').hidden=true},qcmd:t=>runCmd(t.dataset.v),cmdAnyway:()=>{const c=S.askCmd;S.askCmd='';closeModal();if(c)runCmd(c,true)},
  sug:t=>{const i=$('#cmd');i.value=t.dataset.v+' ';i.focus();$('#sugg').hidden=true},
  /* players */
  pTab:t=>{S.pTab=t.dataset.v;render();if(S.pTab==='bans')loadBans();if(S.pTab==='recent')loadSessions()},
