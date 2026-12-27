@@ -736,6 +736,7 @@ const EXTC={json:'var(--warn)',c:'var(--info)',conf:'var(--dusk)',et:'var(--dusk
 const langOf=n=>LANG[extOf(n)]||'plaintext';
 const fileIc=(f,s=16)=>f.dir?`<span class="fic" style="color:var(--warn)">${ic('folder',s)}</span>`:`<span class="fic" style="color:${EXTC[extOf(f.name)]||'var(--mut)'}">${ic('file',s)}</span>`;
 const readonlyPath=p=>p===ROOT+'/panel'||p.startsWith(ROOT+'/panel/');
+const roTab=t=>!!t.part||readonlyPath(t.path);
 
 /* ---- Monaco ---- */
 let MONP=null,ED=null,HOST=null;
@@ -800,16 +801,16 @@ function edH(){const t=curTab();if(t.loading)return `<div class="loading" style=
   ${t.lang==='json'?`<button class="btn sm gh" data-a="fxAct" data-v="editor.action.formatDocument" title="Format (Shift Alt F)">Format</button>`:''}<button class="btn sm gh" data-a="fxWrap" title="Word wrap (Alt Z)">Wrap</button>
   <button class="btn sm gh" data-a="fxDiff">Compare</button><button class="btn sm gh" data-a="fxHist">${ic('history',15)}Backups</button><button class="btn sm gh ico" data-a="fxMenu" data-v="${esc(t.path)}" data-dir="0" aria-label="More">${ic('more',16)}</button>
   ${t.path===SRV_CFG?`<button class="btn sm" data-a="go" data-v="config">Form view</button>`:''}</div></div>
- ${t.locked_by?`<div class="lockb fxlock">${ic('lock',17)}<span class="grow"><b>${esc(t.locked_by)}</b> has this file open, so it's read-only for you. Saving is blocked so nobody's work is lost.</span><button class="btn sm dan" data-a="takeOver">Take over</button></div>`:t.lost?`<div class="lockb fxlock">${ic('lock',17)}<span class="grow">Someone took over this file. Your edits are still here: copy them, then reopen the file.</span></div>`:readonlyPath(t.path)?`<div class="lockb fxlock" style="--c:var(--dusk)">${ic('info',17)}<span class="grow">Shared panel data. Read it here; the panel manages these files itself.</span></div>`:''}
+ ${t.locked_by?`<div class="lockb fxlock">${ic('lock',17)}<span class="grow"><b>${esc(t.locked_by)}</b> has this file open, so it's read-only for you. Saving is blocked so nobody's work is lost.</span><button class="btn sm dan" data-a="takeOver">Take over</button></div>`:t.lost?`<div class="lockb fxlock">${ic('lock',17)}<span class="grow">Someone took over this file. Your edits are still here: copy them, then reopen the file.</span></div>`:t.part?`<div class="lockb fxlock" style="--c:var(--dusk)">${ic('info',17)}<span class="grow">This file is ${size(t.part.size)}, too big to edit here. You see the last ${size(t.part.shown)}, read-only.</span><button class="btn sm" data-a="fxDownload" data-v="${esc(t.path)}">${ic('download',14)}Download all</button></div>`:readonlyPath(t.path)?`<div class="lockb fxlock" style="--c:var(--dusk)">${ic('info',17)}<span class="grow">Shared panel data. Read it here; the panel manages these files itself.</span></div>`:''}
  <div class="fxed" id="mslot"></div>
- <div class="fxfoot"><div class="fxstat" id="fxstat"></div><input class="in fxnote" id="fxnote" placeholder="Change note for the audit log (optional)" ${t.locked_by||t.lost?'disabled':''} value="${esc(t.note||'')}" data-in="fxnote"><button class="btn sm pri" id="fxsave" data-a="fxSave" ${isDirty(t)&&!t.locked_by&&!t.lost?'':'disabled'}>Save <kbd>Ctrl S</kbd></button></div>`}
+ <div class="fxfoot"><div class="fxstat" id="fxstat"></div><input class="in fxnote" id="fxnote" placeholder="Change note for the audit log (optional)" ${t.locked_by||t.lost||t.part?'disabled':''} value="${esc(t.note||'')}" data-in="fxnote"><button class="btn sm pri" id="fxsave" data-a="fxSave" ${isDirty(t)&&!t.locked_by&&!t.lost?'':'disabled'}>Save <kbd>Ctrl S</kbd></button></div>`}
 function saveVS(){const t=curTab();if(ED&&t&&t.model&&ED.getModel()===t.model)t.vs=ED.saveViewState()}
 async function mountEd(){const t=curTab(),slot=$('#mslot');if(!t||!slot||t.loading)return;try{await monaco()}catch(e){slot.innerHTML=`<div class="empty">Couldn't load the editor: ${esc(e.message||e)}</div>`;return}
- if(curTab()!==t||!$('#mslot'))return;$('#mslot').appendChild(HOST);if(ED.getModel()!==t.model)ED.setModel(t.model);if(t.vs)ED.restoreViewState(t.vs);ED.updateOptions({readOnly:!!(t.locked_by||t.lost||readonlyPath(t.path))});ED.layout();ED.focus();stat();dirtyMarks()}
+ if(curTab()!==t||!$('#mslot'))return;$('#mslot').appendChild(HOST);if(ED.getModel()!==t.model)ED.setModel(t.model);if(t.vs)ED.restoreViewState(t.vs);ED.updateOptions({readOnly:!!(t.locked_by||t.lost||roTab(t))});ED.layout();ED.focus();stat();dirtyMarks()}
 
 /* ---- tabs ---- */
 let renewT=null;
-function renewAll(){clearInterval(renewT);renewT=setInterval(async()=>{for(const t of FX.tabs){if(t.loading||t.locked_by||t.lost||readonlyPath(t.path))continue;const r=await api('renew_lock',t.path);if(r.ok&&!r.held){t.lost=true;toast(`Someone took over ${base(t.path)}. Your edits are kept: copy them, then reopen it.`,{k:'bad'});if(S.view==='files'&&curTab()===t)renderFx()}}},20000)}
+function renewAll(){clearInterval(renewT);renewT=setInterval(async()=>{for(const t of FX.tabs){if(t.loading||t.locked_by||t.lost||roTab(t))continue;const r=await api('renew_lock',t.path);if(r.ok&&!r.held){t.lost=true;toast(`Someone took over ${base(t.path)}. Your edits are kept: copy them, then reopen it.`,{k:'bad'});if(S.view==='files'&&curTab()===t)renderFx()}}},20000)}
 async function openFile(path,take){let i=FX.tabs.findIndex(t=>t.path===path);
  if(i>=0&&!take){FX.active=i;if(S.view!=='files')go('files');else renderFx();return}
  if(i<0){FX.tabs.push({path,loading:true});i=FX.tabs.length-1}else{FX.tabs[i].loading=true}FX.active=i;
@@ -817,14 +818,14 @@ async function openFile(path,take){let i=FX.tabs.findIndex(t=>t.path===path);
  const [r,m]=await Promise.all([call('open_file',path,!!take),monaco().catch(()=>null)]);const ti=FX.tabs.findIndex(t=>t.path===path);
  if(!r.ok||!m){if(ti>=0){const old=FX.tabs[ti];if(old.model)old.loading=false;else{FX.tabs.splice(ti,1);if(FX.active>=FX.tabs.length)FX.active=FX.tabs.length-1}}renderFx();return}
  const t=FX.tabs[ti],lang=langOf(path);if(t.model){t.model.setValue(r.text)}else{t.model=m.editor.createModel(r.text,lang==='rlog'?'rlog':lang,m.Uri.parse('file:///'+encodeURI(path)+'?'+Date.now()))}
- Object.assign(t,{loading:false,lang,fp:r.fp,locked_by:readonlyPath(path)?null:r.locked_by,orig:r.text,lost:false,savedVer:t.model.getAlternativeVersionId()});if(readonlyPath(path)&&!r.locked_by)api('close_file',path);
+ Object.assign(t,{loading:false,lang,part:r.part||null,fp:r.fp,locked_by:readonlyPath(path)?null:r.locked_by,orig:r.text,lost:false,savedVer:t.model.getAlternativeVersionId()});if(readonlyPath(path)&&!r.locked_by)api('close_file',path);
  renewAll();if(S.view==='files'&&curTab()===t)renderFx()}
 function closeTab(i,force){const t=FX.tabs[i];if(!t)return;
  if(!force&&isDirty(t)){modal(`<header><span class="mi warn">${ic('alert',20)}</span><div><h2>Close ${esc(base(t.path))} without saving?</h2><div class="mut sm">Your unsaved changes to this file are lost.</div></div></header><footer><button class="btn gh" data-a="closeModal">Keep editing</button><button class="btn dan solid" data-a="fxCloseForce" data-i="${i}">Close without saving</button></footer>`);return}
- if(!t.loading&&!t.locked_by&&!t.lost&&!readonlyPath(t.path))api('close_file',t.path);if(t.model)t.model.dispose();FX.tabs.splice(i,1);
+ if(!t.loading&&!t.locked_by&&!t.lost&&!roTab(t))api('close_file',t.path);if(t.model)t.model.dispose();FX.tabs.splice(i,1);
  if(FX.active>=i)FX.active=FX.active===i?Math.min(i,FX.tabs.length-1):FX.active-1;if(!FX.tabs.length){FX.active=-1;clearInterval(renewT)}if(FX.active<0&&!FX.rows)cd(FX.path);renderFx()}
-async function closeAllTabs(){clearInterval(renewT);for(const t of FX.tabs)if(!t.loading&&!t.locked_by&&!t.lost&&!readonlyPath(t.path))await api('close_file',t.path)}
-async function saveTab(){const t=curTab();if(!t||!isDirty(t)||t.locked_by||t.lost)return;const note=($('#fxnote')?.value||'').trim(),text=t.model.getValue(),ver=t.model.getAlternativeVersionId();
+async function closeAllTabs(){clearInterval(renewT);for(const t of FX.tabs)if(!t.loading&&!t.locked_by&&!t.lost&&!roTab(t))await api('close_file',t.path)}
+async function saveTab(){const t=curTab();if(!t||!isDirty(t)||t.locked_by||t.lost||t.part)return;const note=($('#fxnote')?.value||'').trim(),text=t.model.getValue(),ver=t.model.getAlternativeVersionId();
  if(t.lang==='json'&&window.monaco.editor.getModelMarkers({resource:t.model.uri}).some(x=>x.severity>=8)){toast('Fix the JSON errors first (see the red marks). Nothing was saved.',{k:'bad'});return}
  const b=$('#fxsave');if(b){b.disabled=true;b.textContent='Saving…'}const r=await call('save_file',t.path,text,t.fp,note);
  if(r.ok){t.fp=r.fp;t.orig=text;t.savedVer=ver;t.note='';const n=$('#fxnote');if(n)n.value='';toast(`${base(t.path)} saved · backup kept`);if(t.path===SRV_CFG)S.cfg=null;fxList(parent(t.path),true).then(()=>{if(parent(t.path)===FX.path)FX.rows=FX.tree[FX.path].rows})}
@@ -1142,9 +1143,9 @@ const A2={
  cmpMode:t=>{CMP.mode=t.dataset.v;localStorage.setItem('rp.cmpMode',CMP.mode);cmpRender()},
  cmpExp:t=>{CMP.exp.add(+t.dataset.v);cmpRender()},
  bkView:async t=>{const path=t.dataset.p,name=t.dataset.v;const r=await call('read_backup',path,name);if(!r.ok)return;const tab=FX.tabs.find(x=>x.path===path&&x.model);let mod;
-  if(tab)mod=tab.model;else{const o=await call('open_file',path,false);if(!o.ok)return;if(!o.locked_by)api('close_file',path);const m=await monaco();const l=langOf(path);mod=m.editor.createModel(o.text,l)}
+  if(tab)mod=tab.model;else{const o=await call('open_file',path,false);if(!o.ok)return;if(o.part){toast('This file is too big to compare here.',{k:'bad'});return}if(!o.locked_by)api('close_file',path);const m=await monaco();const l=langOf(path);mod=m.editor.createModel(o.text,l)}
   closeDrawer();const mm=/^(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)/.exec(name);await diffModal('Backup vs now',`Left: the backup${mm?` from ${+mm[3]} ${MON[+mm[2]-1]} ${mm[4]}:${mm[5]}`:''}. Right: ${tab?'your editor':'the file as it is now'}.`,r.text,mod,langOf(path),`<button class="btn gh" data-a="bkCopy" data-v="${esc(name)}" data-p="${esc(path)}">${ic('copy',15)}Copy backup</button><button class="btn" data-a="bkRestore" data-v="${esc(name)}" data-p="${esc(path)}">${ic('undo',15)}Restore into editor</button><div class="grow"></div>`);if(!tab&&DIFF)DIFF.tmp=mod},
- bkRestore:async t=>{const path=t.dataset.p;const r=await call('read_backup',path,t.dataset.v);if(!r.ok)return;closeModal();await openFile(path);const tab=FX.tabs.find(x=>x.path===path);if(!tab||!tab.model)return;if(tab.locked_by||tab.lost){toast('Someone else has this file open, so it can\'t be changed now.',{k:'bad'});return}
+ bkRestore:async t=>{const path=t.dataset.p;const r=await call('read_backup',path,t.dataset.v);if(!r.ok)return;closeModal();await openFile(path);const tab=FX.tabs.find(x=>x.path===path);if(!tab||!tab.model)return;if(tab.part){toast('This file is too big to edit here, so the backup can\'t be loaded into it.',{k:'bad'});return}if(tab.locked_by||tab.lost){toast('Someone else has this file open, so it can\'t be changed now.',{k:'bad'});return}
   tab.model.pushEditOperations([],[{range:tab.model.getFullModelRange(),text:r.text}],()=>null);renderFx();toast('Backup loaded into the editor. Check it, then Save.')},
  bkCopy:async t=>{const r=await call('read_backup',t.dataset.p,t.dataset.v);if(r.ok){copyText(r.text);toast('Backup text copied')}},
  /* files */
@@ -1182,7 +1183,7 @@ const A2={
  showRcon:()=>{S.showRcon=!S.showRcon;render()},
  lookDlg:()=>lookDlg(),lookTod:t=>{try{localStorage.setItem('rp.tod',t.dataset.v)}catch(e){}api('ui_prefs','tod',t.dataset.v);setTod();lookDlg()},lookTheme:t=>{setLook('theme',t.dataset.v);lookDlg()},lookDen:t=>{setLook('density',t.dataset.v);lookDlg()},
  fxTrash:()=>trashDrawer(),trRestore:t=>trRestore(t.dataset.v),trReplace:t=>{closeModal();trRestore(t.dataset.v,true)},trView:t=>{closeDrawer();openFile(ROOT+'/panel/trash/'+t.dataset.v)},
- fxDownload:async t=>{closePop();const r=await call('file_download',t.dataset.v);if(r.ok&&r.saved)toast('Saved to '+r.saved)},
+ fxDownload:async t=>{closePop();const r=await call('file_download',t.dataset.v);if(r.ok&&r.saved)toast(`Saved to ${r.saved}${r.size!=null?` (${size(r.size)})`:''}`)},
  fxRename:t=>{closePop();const p=t.dataset.v;if(FX.tabs.some(x=>x.path===p)){toast('Close the file\'s tab first.',{k:'bad'});return}modal(`<header><span class="mi rose">${ic('edit',20)}</span><div><h2>Rename</h2><div class="mut sm mono">${esc(p.slice(ROOT.length))}</div></div></header><div class="bdy"><div class="fld"><label for="fxname">New name</label><input class="in mono" id="fxname" value="${esc(base(p))}"></div></div><footer><button class="btn gh" data-a="closeModal">Cancel</button><button class="btn pri" data-a="doFxRename" data-v="${esc(p)}">Rename</button></footer>`);setTimeout(()=>{const i=$('#fxname');if(i){const d=i.value.lastIndexOf('.');i.setSelectionRange(0,d>0?d:i.value.length)}},40)},
  doFxRename:async t=>{const n=$('#fxname').value.trim();if(!n||n===base(t.dataset.v)){closeModal();return}closeModal();const r=await call('file_rename',t.dataset.v,n);if(r.ok){toast(`Renamed to ${n}`);const pp=parent(t.dataset.v);await fxList(pp);if(pp===FX.path)FX.rows=FX.tree[pp].rows;renderFx()}},
  fxDelete:t=>{closePop();const p=t.dataset.v,dir=(FX.rows||[]).concat(...Object.values(FX.tree).map(n=>n.rows||[])).find(f=>parent(p)&&f.name===base(p)&&f.dir);if(FX.tabs.some(x=>x.path===p)){toast('Close the file\'s tab first.',{k:'bad'});return}
@@ -1289,7 +1290,7 @@ async function draftBack(modsLoaded){clearInterval(draftT);const r=await api('ta
  if(d){await modsLoaded;
   if(d.mods){if(S.saved){S.mods=d.mods.mods;S.scenario=d.mods.scenario;refreshMods();back++}else left.mods=d.mods}
   if(d.config){await loadCfg();if(S.cfg){S.cfgVals=d.config;back++}else left.config=d.config}
-  for(const f of d.files||[]){await openFile(f.path);const t=FX.tabs.find(t=>t.path===f.path);if(t&&t.model&&!t.locked_by){t.model.setValue(f.text);t.fp=f.fp;back++}else left.files.push(f)}
+  for(const f of d.files||[]){await openFile(f.path);const t=FX.tabs.find(t=>t.path===f.path);if(t&&t.model&&!t.locked_by&&!t.part){t.model.setValue(f.text);t.fp=f.fp;back++}else left.files.push(f)}
   go(d.view)}
  if(r.ok&&r.crashed){let m='The browser part of Panelito stopped and was started again.'+(back?' Your unsaved changes are back, still unsaved.':'')+(r.hint?' '+r.hint:''),bad=false;
   if(left.files.length||left.mods||left.config){bad=true;const w=await api('draft_to_disk',left);m+=w.ok?` Some changes couldn't be put back. They are kept in ${w.folder}`:` Some changes couldn't be put back and are lost: ${w.error}`}

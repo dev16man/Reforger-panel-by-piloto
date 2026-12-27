@@ -947,8 +947,9 @@ class Api:
         if not dest:
             return _ok(saved="")
         dest = dest if isinstance(dest, str) else dest[0]
-        pathlib.Path(dest).write_bytes(self._files.read_raw(path))
-        return _ok(saved=dest)
+        data = self._files.read_raw(path)
+        pathlib.Path(dest).write_bytes(data)
+        return _ok(saved=dest, size=len(data))
 
     @action
     def reveal_local(self, path):

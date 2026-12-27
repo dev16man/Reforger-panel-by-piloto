@@ -20,6 +20,9 @@ from . import __version__, settings
 
 P = settings.PANEL_DIR
 MAX_EDIT_BYTES = 5_000_000
+TAIL_BYTES = 4_000_000      # bigger files open read-only, showing this much of the end
+READ_CHUNK = 16_384         # every SFTP server answers a read of this size in full
+READ_PARALLEL = 32
 
 
 def _now() -> float:
@@ -181,9 +184,54 @@ class Files:
         self._conn, self._sftp = conn, sftp
 
     async def _read_bytes(self, path) -> bytes:
-        s = await self._s()
-        async with s.open(path, "rb") as f:
-            return await f.read()
+        return (await self._read_range(path))[0]
+
+    async def _read_range(self, path, tail=0) -> tuple[bytes, int]:
+        """The whole file (or its last `tail` bytes) and its full size. Never returns less without an error:
+        asyncssh's own read() takes an early "end of file" from the server as the real end, or fills a gap
+        with zeros, and big files then came out short."""
+        buf, size, start, todo, stuck = None, 0, 0, [], 0
+        while True:
+            s = await self._s()
+            async with s.open(path, "rb") as f:
+                now = (await f.stat()).size or 0
+                if buf is None:
+                    size, start = now, max(0, now - tail) if tail else 0
+                    buf = bytearray(size - start)
+                    todo = [(o, min(READ_CHUNK, size - o)) for o in range(start, size, READ_CHUNK)]
+                elif now < size:                          # replaced or cut while we were reading
+                    raise RuntimeError("The file changed while it was being read. Try again.")
+                left, queue = [], iter(todo)
+
+                async def worker():
+                    for off, n in queue:
+                        if left:                          # cut off: don't ask this handle for the rest
+                            left.append((off, n))
+                            continue
+                        while n:
+                            data = await f.read(n, off)
+                            if not data:
+                                left.append((off, n))
+                                break
+                            buf[off - start:off - start + len(data)] = data
+                            off, n = off + len(data), n - len(data)
+                            self._last_use = _now()       # a long download isn't an idle connection
+                jobs = [asyncio.ensure_future(worker()) for _ in range(min(READ_PARALLEL, len(todo)))]
+                try:
+                    await asyncio.gather(*jobs)
+                finally:
+                    for j in jobs:
+                        j.cancel()
+                    await asyncio.gather(*jobs, return_exceptions=True)
+            if not left:
+                return bytes(buf), size
+            stuck = stuck + 1 if sum(n for _, n in left) >= sum(n for _, n in todo) else 0
+            if stuck >= 3:
+                got = len(buf) - sum(n for _, n in left)
+                raise RuntimeError(f"The server only sent {got:,} of {len(buf):,} bytes. Try again.")
+            todo = sorted(left)                           # reopen the file and fetch what's missing
+            if stuck:
+                await asyncio.sleep(0.5 * stuck)
 
     async def _write_bytes(self, path, data: bytes, mode="wb"):
         s = await self._s()
@@ -329,9 +377,15 @@ class Files:
     # ------------------------------------------------------------------ open / save
     def open(self, path, take_over=False) -> dict:
         async def go():
+            if ((await (await self._s()).stat(path)).size or 0) > MAX_EDIT_BYTES:
+                data, size = await self._read_range(path, TAIL_BYTES)
+                if b"\0" in data:
+                    raise RuntimeError("Not a text file.")
+                if len(data) < size:
+                    data = data[data.find(b"\n") + 1:]    # start on a whole line
+                return {"path": path, "text": data.decode("utf-8", "replace"), "fp": None, "locked_by": None,
+                        "json_ok": False, "part": {"size": size, "shown": len(data)}}
             fp, data = await self._stat_fp(path)
-            if len(data) > MAX_EDIT_BYTES:
-                raise RuntimeError("File too big to edit in the panel.")
             try:
                 text = data.decode("utf-8")
             except UnicodeDecodeError:
@@ -562,7 +616,7 @@ class Files:
         return self.run(go())
 
     def read_raw(self, path) -> bytes:
-        return self.run(self._read_bytes(path), timeout=600)
+        return self.run(self._read_bytes(path), timeout=1800)
 
     # ------------------------------------------------------------------ fresh start (scenario saves)
     async def _save_folders(self, guid: str) -> list[str]:
