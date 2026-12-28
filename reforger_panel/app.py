@@ -152,14 +152,21 @@ class Api:
         return _ok(**host_stats((getattr(self._qp, "specs", {}) or {}).get("host", "")))
 
     @action
-    def server_command(self, what):
-        self._qp.command(what)
-        self._record(what)
+    def server_command(self, what, saved=False):
+        """saved: the world was saved for this (save_world with then), so both go into one audit entry."""
+        try:
+            self._qp.command(what)
+        except Exception:
+            if saved:
+                self._record("world-save")          # the save did happen, only the command failed
+            raise
+        self._record(what, **({"saved": True} if saved else {}))
         return _ok(message=f"{what.capitalize()} sent to qPanel.")
 
     @action
-    def save_world(self):
-        """Ask the save fix mod (1.0.3+) to save the world now, and wait until the server says it finished."""
+    def save_world(self, then=""):
+        """Ask the save fix mod (1.0.3+) to save the world now, and wait until the server says it finished.
+        then: the restart or stop that follows. It records the save in its own audit entry."""
         end = time.time() + SAVE_WAIT
         def ask(command):
             try:
@@ -202,7 +209,8 @@ class Api:
                 if number < want - 1 or (state == "none" and want > 1):
                     return _err("The server restarted before the save finished.")
                 if number >= want and state == "finished":
-                    self._record("world-save")
+                    if not then:
+                        self._record("world-save")
                     return _ok(message="World saved.")
                 if number >= want and state == "failed":
                     return _err("The server reported that the save failed.")
@@ -220,7 +228,7 @@ class Api:
     def activity(self, include_qpanel=True, fresh=False):
         rows = [dict(r, origin="qPanel") for r in self._qp.activity()] if include_qpanel else []
         if self._role == "modder":
-            hist = _link_old_saves(self._files.history(bool(fresh))[:300])
+            hist = _join_world_saves(_link_old_saves(self._files.history(bool(fresh))[:300]))
             for e in hist:
                 rows.append({"time": e.get("t", ""), "action": e.get("action", ""),
                              "user": e.get("user", ""), "source": _describe(e), "origin": "panel",
@@ -1249,6 +1257,26 @@ _CFG_ACTIONS = {"mods", "config", "new-password", "add-person", "remove-person",
                 "remove-admin-id", "rotate-passwords"}
 
 
+def _join_world_saves(hist: list[dict]) -> list[dict]:
+    """Up to 0.4.40, "save, then restart" (or stop) logged the save and the restart apart. Show those as one."""
+    def ts(e):
+        try:
+            return datetime.datetime.fromisoformat(e.get("t", "")).timestamp()
+        except ValueError:
+            return None
+    drop, out = set(), []
+    for i, e in enumerate(hist):
+        if e.get("action") in ("restart", "stop") and not e.get("saved") and (at := ts(e)) is not None:
+            for j, s in enumerate(hist):
+                if j not in drop and s.get("action") == "world-save" and s.get("user") == e.get("user") \
+                        and (was := ts(s)) is not None and 0 <= at - was <= 60:
+                    drop.add(j)
+                    e = {**e, "saved": True}
+                    break
+        out.append(e)
+    return [e for i, e in enumerate(out) if i not in drop]
+
+
 def _link_old_saves(hist: list[dict]) -> list[dict]:
     """Entries from before 0.4.12 logged a config change twice: a "save" of server_config.json (with the
     backup) and the action itself (no backup). Give the action that backup and drop the extra save."""
@@ -1345,7 +1373,7 @@ def _saved_doc(d: dict, user: str) -> dict:
 
 
 def _describe(e: dict) -> str:
-    keys = [k for k in e if k not in ("t", "user", "action", "changes", "backup", "backup_last", "bytes_before", "bytes_after")]
+    keys = [k for k in e if k not in ("t", "user", "action", "saved", "changes", "backup", "backup_last", "bytes_before", "bytes_after")]
     return ", ".join(f"{k}: {e[k]}" for k in keys if e[k] not in ("", None))
 
 
