@@ -186,10 +186,10 @@ class Files:
     async def _read_bytes(self, path) -> bytes:
         return (await self._read_range(path))[0]
 
-    async def _read_range(self, path, tail=0) -> tuple[bytes, int]:
+    async def _read_range(self, path, tail=0, tick=None) -> tuple[bytes, int]:
         """The whole file (or its last `tail` bytes) and its full size. Never returns less without an error:
         asyncssh's own read() takes an early "end of file" from the server as the real end, or fills a gap
-        with zeros, and big files then came out short."""
+        with zeros, and big files then came out short. tick(n) is told of every n bytes that arrived."""
         buf, size, start, todo, stuck = None, 0, 0, [], 0
         while True:
             s = await self._s()
@@ -216,6 +216,8 @@ class Files:
                             buf[off - start:off - start + len(data)] = data
                             off, n = off + len(data), n - len(data)
                             self._last_use = _now()       # a long download isn't an idle connection
+                            if tick:
+                                tick(len(data))
                 jobs = [asyncio.ensure_future(worker()) for _ in range(min(READ_PARALLEL, len(todo)))]
                 try:
                     await asyncio.gather(*jobs)

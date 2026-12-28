@@ -12,9 +12,10 @@ import threading
 import time
 import traceback
 
+import asyncssh
 import webview
 
-from . import __version__, net, settings, update, workshop
+from . import __version__, mapfiles, net, settings, update, workshop
 from .tracker import Tracker
 from .files import Conflict, Files, json_changes, scenario_guid, text_changes
 from .qpanel import PERMISSIONS, NeedsPerson, QPanel, SubUsers
@@ -38,7 +39,7 @@ def _err(msg, **data):
     return {"ok": False, "error": str(msg), **data}
 
 
-QUIET = {"keep_draft", "take_draft", "activity_qpanel", "win", "host_stats", "ui_prefs", "quick_status", "renew_lock", "console_tail", "locks", "dashboard", "players", "presence", "player_history",
+QUIET = {"live_map", "map_files", "keep_draft", "take_draft", "activity_qpanel", "win", "host_stats", "ui_prefs", "quick_status", "renew_lock", "console_tail", "locks", "dashboard", "players", "presence", "player_history",
          "qpanel_status", "activity", "mods_state", "config_form", "saved_lists", "list_dir", "bans", "recent_sessions", "owner_overview"}
 
 
@@ -87,6 +88,8 @@ class Api:
         self._role = ""
         self._tracker = Tracker()
         self._saved_lock = threading.Lock()
+        self._map_asked = 0.0                        # when the live map mod was last told that someone is looking
+        self._maps = mapfiles.MapFiles(self._files, UI.parent / "map-data")
         self._filling = False                        # working out when each mod was added
         self._draft, self._crashed = None, False     # the page's unsaved work, in memory only
 
@@ -338,6 +341,55 @@ class Api:
         out = self._rcon(command)
         self._record("rcon", command=command)
         return _ok(output=out)
+
+    # ------------------------------------------------------------------ live map (server mod "Piloto's Live Admin Map")
+    @action
+    def map_files(self):
+        """Are the map's pictures on this PC? If not, fetch them from the server; the page asks again until they are."""
+        if self._role != "modder":
+            return _err("Only modders can open the live map.")
+        return _ok(**self._maps.state())
+
+    @action
+    def live_map(self):
+        """The server's newest positions. The mod runs for 45 s after each '#cocmap' and rewrites one small file a second."""
+        if self._role != "modder":
+            return _err("Only modders can open the live map.")
+        if time.time() - self._map_asked > 15:
+            try:
+                text = self._rcon("#cocmap")
+            except NeedsPerson:
+                raise
+            except RuntimeError:
+                return _ok(state="down")
+            if "Live map on" not in text:
+                return _ok(state="nomod" if text.strip() else "wait")
+            self._map_asked = time.time()
+        for _ in range(2):                               # caught in the middle of a write: read it again
+            try:
+                text = self._files.run(self._files._read_bytes(LIVE_MAP), 15).decode("utf-8", "replace")
+            except (asyncssh.SFTPError, OSError):        # not there yet, or the server has it open
+                text = ""
+            if live_map_whole(text):
+                return _ok(state="on", text=text)
+            time.sleep(0.12)
+        return _ok(state="wait")
+
+    @action
+    def live_act(self, what, target, x=0, z=0, name="", grid=""):
+        """Teleport a player, repair or delete a vehicle, through the live map mod."""
+        if self._role != "modder":
+            return _err("Only modders can do this from the map.")
+        kinds = {"tp": ("map-teleport", "player"), "fix": ("map-repair", "vehicle"), "del": ("map-delete", "vehicle")}
+        if what not in kinds:
+            return _err("Unknown map action.")
+        command = f"#cocmap {what} {int(target)}" + (f" {float(x):.1f} {float(z):.1f}" if what == "tp" else "")
+        said = " ".join(self._rcon(command).split())
+        if not re.search(r"Moved .+ to|Repaired and refuelled|Vehicle deleted", said):
+            return _err(said[:200] or "The server gave no answer, so check on the map whether it worked.")
+        action_name, field = kinds[what]
+        self._record(action_name, **{field: str(name)[:80] or str(target)}, **({"to": f"grid {grid}"} if grid else {}))
+        return _ok(message=said)
 
     # ------------------------------------------------------------------ v0.3: live data
     @action
@@ -1200,6 +1252,18 @@ EVERDEAD, FIX_MOD, INFECTION = "C74E92A1D8B3056F", "A03B36DDDB30C93D", "7B763100
 EVERDEAD_SCENARIO = "9A5C83F1E4D20002"
 TESTED = {EVERDEAD: "0.2.9", FIX_MOD: "1.0.5", INFECTION: "1.4.9"}   # versions the save fix was tested with
 TESTED_GAME = "1.9.0.42"
+LIVE_MAP = f"{settings.PROFILE_DIR}/profile/COC_LiveMap/live.txt"
+
+
+def live_map_whole(text: str) -> bool:
+    """The first line's number is repeated on the last line; anything else was caught half written."""
+    lines = text.split("\n")
+    while lines and not lines[-1].strip():
+        lines.pop()
+    first, last = (lines[0].split("\t"), lines[-1].split("\t")) if lines else ([], [])
+    return len(first) >= 5 and first[0] == "coc" and len(last) == 2 and last[0] == "end" and last[1].strip() == first[2]
+
+
 SAVE_REPLY = re.compile(r"World save (\d+) (running|finished|failed|none)")   # answers of the save fix mod's #cocsave
 SAVE_WAIT = 60          # seconds to wait for a requested save; it normally takes under one
 SMALL_SAVE = 5_000      # bytes: Everdead's own saves (time and weather only) are under 1 KB, working ones ~76 KB

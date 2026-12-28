@@ -14,3 +14,6 @@ tools/
 
 # Design mockups and old UI copies stay local.
 design/
+
+# Map files made from the game on this PC (Bohemia Interactive's data): never published.
+reforger_panel/ui/map-data/
