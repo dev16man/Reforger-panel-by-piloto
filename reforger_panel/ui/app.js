@@ -270,7 +270,7 @@ function power(){
   if(S.phase.kind==='fresh'){const f=S.phase;steps.length=0;steps.push(['Stop sent to qPanel',1],['Server stopping',f.down?1:0],['Saves moved to panel/save-archive',f.archived?1:0],['Server starting',f.started?1:0],['Loading the world',0])}
   const cur=steps.findIndex(s=>!s[1]);return `<div class="pbox"><b>${S.phase.kind==='fresh'?'Fresh start · '+esc(S.phase.label):S.phase.kind==='saving'?`Saving the world before ${S.phase.then==='stop'?'stopping':'the restart'}`:esc(S.phase.label)+' the server'}</b><div class="steps">${steps.map((s,i)=>`<div class="${s[1]?'done':i===cur?'cur':''}">${s[1]?ic('check',16):i===cur?ic('restart',16,'spin'):ic('clock',16)}${s[0]}</div>`).join('')}</div><div class="dim sm">Followed live through the public server status.</div></div>`}
  const on=online(),b=(k,a,icon,l,tip)=>`<button class="pk pk-${k}" data-a="${a}" title="${tip}">${ic(icon,17)}${l}</button>`;
- return `<div class="deck" role="group" aria-label="Server power">${on?'':b('go','startSrv','play','Start','Start the server.')}${b('re','restartDlg','restart','Restart','Restart the server: save first, restart right away or start a fresh campaign. You choose in the next step.')}${b('stop','stopDlg','stop','Stop','Stop the server until someone starts it again: save first or stop right away. You choose in the next step.')}</div>${on?'':'<div class="pmeta mut">Not answering: it may be stopped, starting or stuck.</div>'}`}
+ return `<div class="deck" role="group" aria-label="Server power">${on?'':b('go','startSrv','play','Start',isMod()?'Start the server: carry on from the newest save or start a fresh campaign. You choose in the next step.':'Start the server.')}${b('re','restartDlg','restart','Restart','Restart the server: save first, restart right away or start a fresh campaign. You choose in the next step.')}${b('stop','stopDlg','stop','Stop','Stop the server until someone starts it again: save first or stop right away. You choose in the next step.')}</div>${on?'':'<div class="pmeta mut">Not answering: it may be stopped, starting or stuck.</div>'}`}
 async function srvCmd(what,saved){const r=await call('server_command',what,!!saved);if(r.ok){S.phase={kind:what,saved,t0:Date.now(),down:false,label:what==='stop'?'Stopping':what==='start'?'Starting':'Restarting'};paint(true);toast(r.message)}return r.ok}
 /* Save, then restart or stop: it is only sent once the server says the save finished */
 const canSave=()=>online()&&!(S.saves&&S.saves.enabled===false);
@@ -1008,8 +1008,17 @@ function restartDlg(){if(S.phase){toast('The server is already busy: '+S.phase.l
   ${isMod()?opt('fresh','undo','Fresh start','Begins a brand-new campaign. The current saves are archived.',{tip:'Stops the server, waits for its last save, moves this scenario\'s saves to panel/save-archive and starts it again.'}):''}</div>
   <div class="rsfresh" id="rsfresh" hidden></div></div>
  <footer><button class="btn gh" data-a="closeModal">Cancel</button><button class="btn pri" data-a="rsGo" id="rsgo"></button></footer>`);rsSync();paint()}
+/* Start popup, for modders: carry on from the newest save or begin a new campaign. Admins have no choice to make */
+function startDlg(){if(S.phase){toast('The server is already busy: '+S.phase.label.toLowerCase()+'.');return}
+ if(!isMod()){srvCmd('start');return}
+ closeDrawer();modal(`<header><span class="mi rose">${ic('play',20)}</span><div><h2>Start the server</h2><div class="mut sm">The server isn't answering right now.</div></div></header>
+ <div class="bdy rs"><div class="ropts" role="radiogroup" aria-label="How to start">
+  ${opt('start','play','Start',`Carries on from ${backTo()}.`,{on:true,tip:'Sends the start right away.'})}
+  ${opt('fresh','undo','Fresh start','Begins a brand-new campaign. The current saves are archived.',{tip:'Makes sure the server is stopped, moves this scenario\'s saves to panel/save-archive and starts it.'})}</div>
+  <div class="rsfresh" id="rsfresh" hidden></div></div>
+ <footer><button class="btn gh" data-a="closeModal">Cancel</button><button class="btn pri" data-a="rsGo" id="rsgo"></button></footer>`);rsSync();paint()}
 function rsSync(){const k=($('input[name=rs]:checked')||{}).value,f=$('#rsfresh'),b=$('#rsgo');if(!f||!b)return;const fr=k==='fresh';f.hidden=!fr;if(fr&&!f.innerHTML)rsFresh();
- b.textContent=k==='save'?'Save and restart':fr?'Start fresh campaign':'Restart now';b.className='btn '+(fr?'dan solid':'pri');b.disabled=fr&&!$('#rsok')?.checked}
+ b.textContent=k==='save'?'Save and restart':fr?'Start fresh campaign':k==='start'?'Start server':'Restart now';b.className='btn '+(fr?'dan solid':'pri');b.disabled=fr&&!$('#rsok')?.checked}
 /* Stop popup: save first when the server can, otherwise a plain confirmation */
 function stopDlg(){if(S.phase){toast('The server is already busy: '+S.phase.label.toLowerCase()+'.');return}
  closeDrawer();const save=canSave();
@@ -1053,9 +1062,9 @@ const A2={
  qpRefresh:()=>qpStatus(),
  restartDlg,doRestart:()=>{closeModal();srvCmd('restart')},
  stopDlg,stGo:()=>{const k=($('input[name=st]:checked')||{}).value;closeModal();if(k==='save')saveThen('stop');else srvCmd('stop')},
- doStop:()=>{closeModal();srvCmd('stop')},startSrv:()=>srvCmd('start'),
+ doStop:()=>{closeModal();srvCmd('stop')},startSrv:startDlg,
  /* fresh start + Everdead save checks */
- rsGo:()=>{const k=($('input[name=rs]:checked')||{}).value;if($('#rsgo')?.disabled)return;if(k==='fresh'){A2.doFresh();return}closeModal();if(k==='save')saveThen('restart');else srvCmd('restart')},
+ rsGo:()=>{const k=($('input[name=rs]:checked')||{}).value;if($('#rsgo')?.disabled)return;if(k==='fresh'){A2.doFresh();return}closeModal();if(k==='save')saveThen('restart');else srvCmd(k==='start'?'start':'restart')},
  doFresh:async()=>{closeModal();const up=online();const r=await call('server_command','stop');if(!r.ok)return;
   S.phase={kind:'fresh',t0:Date.now(),down:!up,downAt:up?0:Date.now(),label:up?'Stopping':'Waiting for the last save'};paint(true);toast('Fresh start: stopping the server.')},
  savesCheck:async t=>{if(t){t.disabled=true}S.savesAt=0;await loadSaves(true);toast(S.saves&&S.saves.error?S.saves.error:S.saves&&S.saves.enabled?({ok:'Checked: world saves are working.',warn:'Checked: see the warnings on the card.',bad:'Checked: progress is not being saved.'})[S.saves.status]:'Save checks are off.',{k:S.saves&&S.saves.status==='bad'?'bad':'info'})},
