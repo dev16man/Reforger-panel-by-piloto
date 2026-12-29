@@ -231,7 +231,8 @@ class Api:
     def activity(self, include_qpanel=True, fresh=False):
         rows = [dict(r, origin="qPanel") for r in self._qp.activity()] if include_qpanel else []
         if self._role == "modder":
-            hist = _join_world_saves(_link_old_saves(self._files.history(bool(fresh))[:300]))
+            hist = _join_world_saves(_link_old_saves([
+                e for e in self._files.history(bool(fresh)) if e.get("action") not in MAP_ACTIONS][:300]))
             for e in hist:
                 rows.append({"time": e.get("t", ""), "action": e.get("action", ""),
                              "user": e.get("user", ""), "source": _describe(e), "origin": "panel",
@@ -376,13 +377,12 @@ class Api:
         return _ok(state="wait")
 
     @action
-    def live_act(self, what, target, x=0, z=0, name="", grid=""):
-        """Teleport or heal a player, repair or delete a vehicle, through the live map mod."""
+    def live_act(self, what, target, x=0, z=0):
+        """Teleport or heal a player, repair or delete a vehicle, through the live map mod.
+        Deliberately not in the audit log."""
         if self._role != "modder":
             return _err("Only modders can do this from the map.")
-        kinds = {"tp": ("map-teleport", "player"), "heal": ("map-heal", "player"),
-                 "fix": ("map-repair", "vehicle"), "del": ("map-delete", "vehicle")}
-        if what not in kinds:
+        if what not in ("tp", "heal", "fix", "del"):
             return _err("Unknown map action.")
         command = f"#cocmap {what} {int(target)}" + (f" {float(x):.1f} {float(z):.1f}" if what == "tp" else "")
         said = " ".join(self._rcon(command).split())
@@ -390,8 +390,6 @@ class Api:
             return _err("The server's map mod is too old to heal players. Update Piloto's Live Admin Map to 1.0.2 or newer.")
         if not re.search(r"Moved .+ to|Healed |Repaired and refuelled|Vehicle deleted", said):
             return _err(said[:200] or "The server gave no answer, so check on the map whether it worked.")
-        action_name, field = kinds[what]
-        self._record(action_name, **{field: str(name)[:80] or str(target)}, **({"to": f"grid {grid}"} if grid else {}))
         return _ok(message=said)
 
     # ------------------------------------------------------------------ v0.3: live data
@@ -1256,6 +1254,7 @@ EVERDEAD_SCENARIO = "9A5C83F1E4D20002"
 TESTED = {EVERDEAD: "0.2.9", FIX_MOD: "1.0.8", INFECTION: "1.4.9"}   # versions the save fix was tested with
 TESTED_TOO = {FIX_MOD: {"1.0.5", "1.0.6", "1.0.7"}}   # older ones that were tested as well
 TESTED_GAME = "1.9.0.42"
+MAP_ACTIONS = {"map-teleport", "map-heal", "map-repair", "map-delete"}   # logged up to 0.4.45, no longer shown
 LIVE_MAP = f"{settings.PROFILE_DIR}/profile/COC_LiveMap/live.txt"
 
 
