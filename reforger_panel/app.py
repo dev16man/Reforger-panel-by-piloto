@@ -377,15 +377,18 @@ class Api:
 
     @action
     def live_act(self, what, target, x=0, z=0, name="", grid=""):
-        """Teleport a player, repair or delete a vehicle, through the live map mod."""
+        """Teleport or heal a player, repair or delete a vehicle, through the live map mod."""
         if self._role != "modder":
             return _err("Only modders can do this from the map.")
-        kinds = {"tp": ("map-teleport", "player"), "fix": ("map-repair", "vehicle"), "del": ("map-delete", "vehicle")}
+        kinds = {"tp": ("map-teleport", "player"), "heal": ("map-heal", "player"),
+                 "fix": ("map-repair", "vehicle"), "del": ("map-delete", "vehicle")}
         if what not in kinds:
             return _err("Unknown map action.")
         command = f"#cocmap {what} {int(target)}" + (f" {float(x):.1f} {float(z):.1f}" if what == "tp" else "")
         said = " ".join(self._rcon(command).split())
-        if not re.search(r"Moved .+ to|Repaired and refuelled|Vehicle deleted", said):
+        if what == "heal" and "Use: #cocmap" in said:
+            return _err("The server's map mod is too old to heal players. Update Piloto's Live Admin Map to 1.0.2 or newer.")
+        if not re.search(r"Moved .+ to|Healed |Repaired and refuelled|Vehicle deleted", said):
             return _err(said[:200] or "The server gave no answer, so check on the map whether it worked.")
         action_name, field = kinds[what]
         self._record(action_name, **{field: str(name)[:80] or str(target)}, **({"to": f"grid {grid}"} if grid else {}))
