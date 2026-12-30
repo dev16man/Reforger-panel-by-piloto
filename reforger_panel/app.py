@@ -17,7 +17,7 @@ import webview
 
 from . import __version__, mapfiles, net, settings, update, workshop
 from .tracker import Tracker
-from .files import Conflict, Files, json_changes, scenario_guid, text_changes
+from .files import Conflict, FileChanged, Files, json_changes, scenario_guid, text_changes
 from .qpanel import PERMISSIONS, NeedsPerson, QPanel, SubUsers
 
 UI = pathlib.Path(__file__).with_name("ui") / "index.html"
@@ -366,10 +366,10 @@ class Api:
             if "Live map on" not in text:
                 return _ok(state="nomod" if text.strip() else "wait")
             self._map_asked = time.time()
-        for _ in range(2):                               # caught in the middle of a write: read it again
+        for _ in range(3):                               # caught in the middle of a write: read it again
             try:
                 text = self._files.run(self._files._read_bytes(LIVE_MAP), 15).decode("utf-8", "replace")
-            except (asyncssh.SFTPError, OSError):        # not there yet, or the server has it open
+            except (asyncssh.SFTPError, OSError, FileChanged):   # not there yet, or the mod is just rewriting it
                 text = ""
             if live_map_whole(text):
                 return _ok(state="on", text=text)

@@ -49,6 +49,10 @@ def _file_id(path: str) -> str:
     return path.strip("/").replace("/", "__")
 
 
+class FileChanged(RuntimeError):
+    """The file was rewritten or cut short while it was being read; reading it again usually works."""
+
+
 class Conflict(Exception):
     pass
 
@@ -200,7 +204,7 @@ class Files:
                     buf = bytearray(size - start)
                     todo = [(o, min(READ_CHUNK, size - o)) for o in range(start, size, READ_CHUNK)]
                 elif now < size:                          # replaced or cut while we were reading
-                    raise RuntimeError("The file changed while it was being read. Try again.")
+                    raise FileChanged("The file changed while it was being read. Try again.")
                 left, queue = [], iter(todo)
 
                 async def worker():
@@ -230,7 +234,7 @@ class Files:
             stuck = stuck + 1 if sum(n for _, n in left) >= sum(n for _, n in todo) else 0
             if stuck >= 3:
                 got = len(buf) - sum(n for _, n in left)
-                raise RuntimeError(f"The server only sent {got:,} of {len(buf):,} bytes. Try again.")
+                raise FileChanged(f"The server only sent {got:,} of {len(buf):,} bytes. Try again.")
             todo = sorted(left)                           # reopen the file and fetch what's missing
             if stuck:
                 await asyncio.sleep(0.5 * stuck)

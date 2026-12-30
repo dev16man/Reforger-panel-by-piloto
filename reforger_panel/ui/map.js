@@ -144,46 +144,23 @@ function vehicle(v, now) {
   cx.save(); cx.translate(x, y); cx.rotate(v.h + cam.yaw); cx.lineJoin = 'round'; const s = (v.kind === 'heli' ? 1.15 : 1) * clamp(p[2] * .9, 1, 2); cx.scale(s, s); cx.lineWidth = on ? 6 : 4; cx.strokeStyle = on ? C.accent : C.body; cx.stroke(B); cx.fillStyle = c; cx.fill(B);
   if (v.kind === 'heli') { cx.rotate(still || !(v.eng === undefined ? v.sp > 1.5 : v.eng) ? .6 : now / 90);   /* mods before 1.0.2 don't send the engine: moving counts */ cx.globalAlpha = .8; cx.lineWidth = 1.6; cx.strokeStyle = c; cx.beginPath(); cx.moveTo(-14, 0); cx.lineTo(14, 0); cx.moveTo(0, -14); cx.lineTo(0, 14); cx.stroke() } cx.restore();
   if (n) { cx.beginPath(); cx.arc(x + 12, y - 11, 7.5, 0, 7); cx.fillStyle = C.body; cx.fill(); cx.lineWidth = 1.5; cx.strokeStyle = c; cx.stroke(); cx.fillStyle = C.paper ? C.f : C.text; cx.font = `700 11px ${font}`; cx.textAlign = 'center'; cx.fillText(n, x + 12, y - 7.1); cx.textAlign = 'left' }
-  boxes.push([x - 13, y - 13, 32, 26]); hits.push({ u: v, x: x - 15, y: y - 15, w: 34, h: 30 }); if (st.lay.names) { if (!n) later.push(() => text(v.name, x + 22, y + 5, { w: 500, s: 12, force: on })); else { const c = crew(v); who.push([2, () => label('v' + v.id, [{ x, y }], [{ t: c.slice(0, 3).map(p => p.name).join(', ') + (n > 3 ? ` +${n - 3}` : ''), u: n === 1 ? c[0] : v }, { t: v.name, u: v, w: 500, s: 12 }], 22)]) } }
+  boxes.push([x - 13, y - 13, 32, 26]); hits.push({ u: v, x: x - 15, y: y - 15, w: 34, h: 30 }); if (st.lay.names) { if (!n) later.push(() => text(v.name, x + 22, y + 5, { w: 500, s: 12, force: on })); else { const c = crew(v); who.push([on ? 2 : 1, () => tag(v, x, y, [{ t: c.slice(0, 3).map(p => p.name).join(', ') + (n > 3 ? ` +${n - 3}` : '') }, { t: v.name, w: 500, s: 12 }], 22, on)]) } }
 }
 function man(p, x, y, on) {
   const r = 8; cx.save(); cx.translate(x, y); cx.rotate(p.h + cam.yaw); cx.beginPath(); cx.moveTo(r + 3, 0); cx.lineTo(-r * .8, r * .85); cx.lineTo(-r * .35, 0); cx.lineTo(-r * .8, -r * .85); cx.closePath(); cx.lineJoin = 'round'; cx.lineWidth = on ? 6 : 4; cx.strokeStyle = on ? C.accent : C.body; cx.stroke(); cx.fillStyle = tint(p); cx.fill(); cx.restore();
 }
 const tint = p => p.state === 'dead' ? C.n : LIVE && p.side && p.side !== LS.side ? C.e : p.hp < 40 || p.state === 'down' ? C.c : C.f;
-// Everyone keeps their own arrow and name. Arrows on the same spot are pushed apart just enough to tell them apart, with a thin line to the real spot.
-const GAP = 23, ROWS = 12, sides = new Map(); let who = [], eased = 0;
-function spread(L, icons) {
-  L.sort((a, b) => a.p.id < b.p.id ? -1 : 1).forEach((q, i) => { q.x += Math.cos(i * 2.4) * .5; q.y += Math.sin(i * 2.4) * .5 });
-  for (let n = L.length > 60 ? 30 : 0; n < 50; n++) { let hit = false; for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) { const a = L[i], b = L[j], dx = b.x - a.x, dy = b.y - a.y; if (dx > GAP || dx < -GAP || dy > GAP || dy < -GAP) continue; const d = Math.hypot(dx, dy) || .01; if (d >= GAP - .3) continue; const k = (GAP - d) / d / 2; a.x -= dx * k; a.y -= dy * k; b.x += dx * k; b.y += dy * k; hit = true }
-    for (const a of L) for (const o of icons) { const dx = a.x - o.x, dy = a.y - o.y, d = Math.hypot(dx, dy) || .01; if (d < o.r - .3) { a.x += dx * (o.r - d) / d; a.y += dy * (o.r - d) / d; hit = true } } if (!hit) break }
-  const now = performance.now(), ease = 1 - Math.pow(.0001, Math.min(1, (now - eased) / 1e3)); eased = now;
-  for (const q of L) { const p = q.p, k = still || !p.off ? 1 : ease; p.off = [lerp(p.off ? p.off[0] : 0, q.x - q.tx, k), lerp(p.off ? p.off[1] : 0, q.y - q.ty, k)]; q.x = q.tx + p.off[0]; q.y = q.ty + p.off[1]; p.at = [q.x, q.y] }
-}
-// One line per name beside the arrows, on the first side with room; it stays on that side while there is room, so it doesn't jump around
-function label(key, dots, rows, gap = 15, side = -1, dry = false) {
-  const h = 16, H = rows.length * h, w = Math.max(...rows.map(r => { cx.font = `${r.w || 600} ${r.s || 12.5}px ${font}`; return cx.measureText(r.t).width })), X = dots.map(d => d.x), Y = dots.map(d => d.y), x0 = Math.min(...X), x1 = Math.max(...X), y0 = Math.min(...Y), y1 = Math.max(...Y), my = (y0 + y1) / 2, mx = (x0 + x1) / 2;
-  const l = cw > 1000 && st.panel ? 300 : 4, R = cw - (cw > 760 && st.sel ? 376 : 4), opts = [], many = dots.length > 1;
-  [0, 24, 56, 96].forEach((e, n) => { const g = gap + e; for (const s of many ? [0, 1] : [0, 1, 2, 3]) for (const v of many ? [0, -.45, .45] : [0]) opts.push({ s, n, k: s + '/' + n + '/' + v, cost: n * 10 + (v ? 6 : 0) + (side >= 0 && s !== side ? 34 : 0), x: s === 0 ? x1 + g : s === 1 ? x0 - g - w : mx - w / 2, y: s === 2 ? y1 + g : s === 3 ? y0 - g - H : my - H / 2 + v * H }) });
-  const bad = o => { let a = 0; if (o.x < l || o.x + w > R || o.y < 4 || o.y + H > ch - 4) a += 4e3; for (const b of boxes) { const i = Math.min(o.x + w + 3, b[0] + b[2]) - Math.max(o.x - 3, b[0]), j = Math.min(o.y + H, b[1] + b[3]) - Math.max(o.y, b[1]); if (i > 0 && j > 0) a += i * j } return a };
-  opts.sort((a, b) => a.cost - b.cost); let o = opts.find(q => !bad(q)); if (!o) { let least = 1e9; for (const q of opts) { const a = bad(q) + q.cost * 4; if (a < least) { least = a; o = q } } } else { const had = opts.find(q => q.k === sides.get(key)); if (had && had !== o && had.cost <= o.cost + 6 && !bad(had)) o = had }
-  if (dry) return o.s === side && !bad(o);
-  sides.set(key, o.k); const { x, y } = o, i = o.s, left = i === 1;
-  if (many || o.n) rows.forEach((r, n) => { const d = r.d || dots[0], a = left ? x + w + 4 : i === 0 ? x - 4 : x + w / 2, b = i < 2 ? y + n * h + 8 : i === 2 ? y : y + H, L = Math.hypot(a - d.x, b - d.y); if (L < 24 || r.many || (n && !r.d)) return; for (const [c, t] of [[C.halo, 2.6], [r.c || C.text, 1]]) { cx.strokeStyle = c; cx.lineWidth = t; cx.beginPath(); cx.moveTo(a, b); cx.lineTo(d.x + (a - d.x) / L * 11, d.y + (b - d.y) / L * 11); cx.stroke() } });
-  rows.forEach((r, n) => { cx.font = `${r.w || 600} ${r.s || 12.5}px ${font}`; const W2 = cx.measureText(r.t).width, X2 = left ? x + w - W2 : i === 0 ? x : x + (w - W2) / 2; text(r.t, X2, y + n * h + 12, { force: 1, w: r.w, s: r.s || 12.5, c: r.c }); hits.push({ u: r.u, many: r.many, x: X2, y: y + n * h + 1, w: W2, h: h - 2 }) });
-  boxes.push([x - 3, y, w + 6, H]);
+// Every player's arrow is exactly where they are, also when arrows overlap. The name goes right beside it, on the first side with room; no room: no name until you zoom in.
+let who = [];
+function tag(p, x, y, rows, gap, force) {
+  const w = Math.max(...rows.map(r => { cx.font = `${r.w || 600} ${r.s || 12.5}px ${font}`; return cx.measureText(r.t).width })), h = rows.length * 14, R = x + gap, L = x - gap - w, M = x - w / 2, m = y - h / 2;
+  const at = [[R, m], [L, m], [R, m + 14], [R, m - 14], [L, m + 14], [L, m - 14], [M, y + gap - 2], [M, y - gap - h + 2]], ok = i => free(at[i][0] - 2, at[i][1], w + 4, h);
+  let i = p.tag !== undefined && ok(p.tag) ? p.tag : at.findIndex((_, n) => ok(n)); if (i < 0) { if (!force) return; i = 0 } p.tag = i;   // stays on its side while there is room
+  rows.forEach((r, n) => text(r.t, at[i][0], at[i][1] + n * 14 + 11, { force: 1, w: r.w, s: r.s || 12.5, c: r.c })); hits.push({ u: p, x: at[i][0], y: at[i][1], w, h });
 }
 function people(sel) {
-  const icons = hits.map(h => ({ x: h.x + h.w / 2, y: h.y + h.h / 2, r: h.w / 2 + 10 }));   // vehicles and objectives, drawn before
-  const L = []; for (const p of P) { p.at = null; if (p.veh && st.lay.vehicles) continue; const q = cam.pr(p.x, p.y, 1); if (q && q[0] > -30 && q[0] < cw + 30 && q[1] > -30 && q[1] < ch + 30) L.push({ p, x: q[0], y: q[1], tx: q[0], ty: q[1] }) } spread(L, icons);
-  for (const q of L) if (Math.hypot(q.x - q.tx, q.y - q.ty) > 7) { cx.strokeStyle = tint(q.p); cx.globalAlpha = .65; cx.lineWidth = 1; cx.beginPath(); cx.moveTo(q.x, q.y); cx.lineTo(q.tx, q.ty); cx.stroke(); cx.globalAlpha = 1 }
-  for (const q of L.sort((a, b) => (a.p === sel) - (b.p === sel))) { man(q.p, q.x, q.y, sel === q.p); hits.push({ u: q.p, x: q.x - 9, y: q.y - 9, w: 18, h: 18 }); boxes.push([q.x - 9, q.y - 9, 18, 18]) } if (!st.lay.names) return;
-  const left = new Set(L); for (const q of L) { if (!left.delete(q)) continue; const G = [q]; for (const a of G) for (const b of left) if (Math.hypot(a.x - b.x, a.y - b.y) < 34) { left.delete(b); G.push(b) }
-    // half the names left of the group, half right, so the lines stay short and don't cross
-    const col = (key, H, side, dry) => { H.sort((a, b) => (b.p === sel) - (a.p === sel)); const show = H.length > ROWS ? H.slice(0, ROWS - 1) : H, rest = H.length - show.length, rows = [...show].sort((a, b) => a.y - b.y).map(z => ({ t: z.p.name, u: z.p, d: z, c: tint(z.p) === C.f ? C.text : tint(z.p) })); if (rest) rows.push({ t: `+${rest} more`, many: G.map(z => z.p), w: 500 }); return label(key, H, rows, 15, side, dry) };
-    const key = G.map(z => z.p.id).sort()[0]; if (G.length === 1) { who.push([1, () => col(key, G)]); continue }
-    const X = [...G].sort((a, b) => a.x - b.x), A = X.slice(0, X.length >> 1), B = X.slice(X.length >> 1);   // no room on one side: all in one column
-    who.push([G.length, () => { if (col(key + 'l', A, 1, true) && col(key + 'r', B, 0, true)) { col(key + 'l', A, 1); col(key + 'r', B, 0) } else col(key, G) }]);
-  }
+  const L = []; for (const p of P) { if (p.veh && st.lay.vehicles) continue; const q = cam.pr(p.x, p.y, 1); if (q && q[0] > -30 && q[0] < cw + 30 && q[1] > -30 && q[1] < ch + 30) L.push([p, q[0], q[1]]) }
+  for (const [p, x, y] of L.sort((a, b) => (a[0] === sel) - (b[0] === sel))) { man(p, x, y, sel === p); hits.push({ u: p, x: x - 11, y: y - 11, w: 22, h: 22 }); boxes.push([x - 8, y - 8, 16, 16]); if (st.lay.names) who.push([sel === p ? 2 : 1, () => tag(p, x, y, [{ t: p.name, c: tint(p) === C.f ? C.text : tint(p) }], 14, sel === p)]) }
 }
 function overlay(now) {
   const g = cx; g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, cw, ch); boxes = []; hits = []; later = []; names = []; big = []; who = []; const sel = st.sel && find(st.sel);
@@ -192,7 +169,7 @@ function overlay(now) {
   if (st.lay.vehicles) [...V].sort((a, b) => a.y - b.y).forEach(v => vehicle(v, now));
   if (st.lay.players) people(sel);
   big.forEach(f => f()); who.sort((a, b) => b[0] - a[0]).forEach(f => f[1]()); names.forEach(f => f()); later.forEach(f => f());
-  const sp = sel && sel.t === 'p' && sel.at || sel && cam.pr(sel.x, sel.y, sel.kind === 'heli' && sel.sp ? 95 * E : 0); if (sp) { const r = 23 + (still ? 0 : Math.sin(now / 260) * 1.5); g.strokeStyle = C.accent; g.lineWidth = 2.5; for (let i = 0; i < 4; i++) { g.beginPath(); g.arc(sp[0], sp[1], r, i * Math.PI / 2 + .35, (i + 1) * Math.PI / 2 - .35); g.stroke() } }
+  const sp = sel && cam.pr(sel.x, sel.y, sel.kind === 'heli' && sel.sp ? 95 * E : 0); if (sp) { const r = 23 + (still ? 0 : Math.sin(now / 260) * 1.5); g.strokeStyle = C.accent; g.lineWidth = 2.5; for (let i = 0; i < 4; i++) { g.beginPath(); g.arc(sp[0], sp[1], r, i * Math.PI / 2 + .35, (i + 1) * Math.PI / 2 - .35); g.stroke() } }
   if (st.ruler) { const a = st.ruler.a, b = st.ruler.b || st.mouse || a, n = 60; let z = null; g.lineCap = 'round'; for (const [c, w] of [[C.halo, 6], [C.accent, 2.6]]) { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); for (let i = 0; i <= n; i++) { z = cam.pr(lerp(a.x, b.x, i / n), lerp(a.y, b.y, i / n), 3) || z; if (z) i ? g.lineTo(z[0], z[1]) : g.moveTo(z[0], z[1]) } g.stroke() } if (z) { const d = dist(a, b), br = (Math.atan2(b.x - a.x, a.y - b.y) * 180 / Math.PI + 360) % 360, up = Math.round(hAt(b.x, b.y) - hAt(a.x, a.y)); text(`${d < 1000 ? Math.round(d) + ' m' : (d / 1000).toFixed(2) + ' km'}   ${Math.round(br)}°   ${up >= 0 ? '+' : ''}${up} m`, z[0], z[1] - 16, { force: 1, s: 14, mid: 1 }) } }
 }
 const low = () => cw < 760 && st.sel;
@@ -313,7 +290,7 @@ async function attach() {
   const c = $('#lmc'); if (!c || c === cv || !await pictures(c)) return; try { vec = await MapGL.load() } catch (e) { console.error(e); const el = $('#lmload'); if (el) el.textContent = 'The map of Everon couldn\'t be opened. Everything else works as normal.'; return } if (!c.isConnected || c === cv) return; const first = !built; build(); cv = c; cx = c.getContext('2d'); glv = $('#lmg'); size(); colors(); styles(); engine();
   $('#lm').classList.toggle('nopanel', !st.panel); if (first) fit(true); cam = eye(); hud(); list(); card(true); paintFeed(); foot();
   $('#lmq').value = st.q; $('#lmq').oninput = e => { st.q = e.target.value; list() };
-  const hit = e => { for (let i = hits.length - 1; i >= 0; i--) { const h = hits[i]; if (e.offsetX >= h.x - 2 && e.offsetX <= h.x + h.w + 2 && e.offsetY >= h.y - 2 && e.offsetY <= h.y + h.h + 2) return h } }, at = e => cam.pick(e.offsetX, e.offsetY);
+  const under = e => hits.filter(h => e.offsetX >= h.x - 2 && e.offsetX <= h.x + h.w + 2 && e.offsetY >= h.y - 2 && e.offsetY <= h.y + h.h + 2).reverse(), hit = e => under(e)[0], at = e => cam.pick(e.offsetX, e.offsetY);
   let drag = null; const touch = new Map();
   c.onpointerdown = e => { closeMenu(); st.intro = false; c.setPointerCapture(e.pointerId); touch.set(e.pointerId, [e.offsetX, e.offsetY]); drag2 = true; wake(); const turn = !st.flat && (e.button === 2 || e.button === 1 || e.ctrlKey || e.shiftKey), w = at(e); drag = { x: e.offsetX, y: e.offsetY, turn, b: e.button, far: false, g: gnd(w.x, w.y), yaw: st.yaw, pitch: st.pitch }; drag.w = cam.plane(e.offsetX, e.offsetY, drag.g) };
   c.onpointermove = e => { st.mouse = at(e); foot(); if (st.mode === 'rule') wake();
@@ -327,7 +304,7 @@ async function attach() {
     if (st.mode === 'rule') { if (!st.ruler || st.ruler.b) st.ruler = { a: p }; else { st.ruler.b = p; mode(null) } return }
     if (st.mode === 'tp') return tele(find(st.sel), p);
     if (st.mode === 'bring') { if (h && h.u && h.u.t === 'p') tele(h.u, st.to); return }
-    st.ruler = null; if (!h) return select(null); if (h.many) { const m = h.many; return fly(m.reduce((a, q) => a + q.x, 0) / m.length, m.reduce((a, q) => a + q.y, 0) / m.length, st.tz * 2.6) } select(h.u.id) };
+    st.ruler = null; if (!h) return select(null); const U = [...new Set(under(e).map(q => q.u.id))]; select(U[(U.indexOf(st.sel) + 1) % U.length]) };   // on top of each other: click again for the next one
   c.ondblclick = e => { if (!st.mode) zoomAt(e.offsetX, e.offsetY, 2.2) };
   c.onwheel = e => { e.preventDefault(); zoomAt(e.offsetX, e.offsetY, Math.exp(-e.deltaY * .0017)) }; c.oncontextmenu = e => e.preventDefault();
   c.onkeydown = e => { const k = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (k) { e.preventDefault(); if (e.shiftKey && !st.flat) { wake(); st.tw += k[0] * .26; st.tp = clamp(st.tp - k[1] * .15, 0, 1.32) } else { st.follow = false; const cy = Math.cos(st.yaw), sy = Math.sin(st.yaw), d = 110 / st.z; fly(clamp(st.tx + (k[0] * cy + k[1] * sy) * d, 0, W), clamp(st.ty + (k[1] * cy - k[0] * sy) * d, 0, W)) } } else if (e.key === '+' || e.key === '=') zoomAt(st.ox + cw / 2, ch / 2, 1.7); else if (e.key === '-') zoomAt(st.ox + cw / 2, ch / 2, .59) };
