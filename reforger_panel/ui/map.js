@@ -144,7 +144,8 @@ function vehicle(v, now) {
   cx.save(); cx.translate(x, y); cx.rotate(v.h + cam.yaw); cx.lineJoin = 'round'; const s = (v.kind === 'heli' ? 1.15 : 1) * clamp(p[2] * .9, 1, 2); cx.scale(s, s); cx.lineWidth = on ? 6 : 4; cx.strokeStyle = on ? C.accent : C.body; cx.stroke(B); cx.fillStyle = c; cx.fill(B);
   if (v.kind === 'heli') { cx.rotate(still || !(v.eng === undefined ? v.sp > 1.5 : v.eng) ? .6 : now / 90);   /* mods before 1.0.2 don't send the engine: moving counts */ cx.globalAlpha = .8; cx.lineWidth = 1.6; cx.strokeStyle = c; cx.beginPath(); cx.moveTo(-14, 0); cx.lineTo(14, 0); cx.moveTo(0, -14); cx.lineTo(0, 14); cx.stroke() } cx.restore();
   if (n) { cx.beginPath(); cx.arc(x + 12, y - 11, 7.5, 0, 7); cx.fillStyle = C.body; cx.fill(); cx.lineWidth = 1.5; cx.strokeStyle = c; cx.stroke(); cx.fillStyle = C.paper ? C.f : C.text; cx.font = `700 11px ${font}`; cx.textAlign = 'center'; cx.fillText(n, x + 12, y - 7.1); cx.textAlign = 'left' }
-  boxes.push([x - 13, y - 13, 32, 26]); hits.push({ u: v, x: x - 15, y: y - 15, w: 34, h: 30 }); if (st.lay.names) { if (!n) later.push(() => text(v.name, x + 22, y + 5, { w: 500, s: 12, force: on })); else { const c = crew(v); who.push([on ? 2 : 1, () => tag(v, x, y, [{ t: c.slice(0, 3).map(p => p.name).join(', ') + (n > 3 ? ` +${n - 3}` : '') }, { t: v.name, w: 500, s: 12 }], 22, on)]) } }
+  boxes.push([x - 13, y - 13, 32, 26]); hits.push({ u: v, x: x - 15, y: y - 15, w: 34, h: 30 }); if (st.lay.names) { if (!n) later.push(() => text(v.name, x + 22, y + 5, { w: 500, s: 12, force: on })); else { const c = crew(v), kind = { t: v.name, w: 500, s: 12 }, all = [...c.slice(0, n > 8 ? 7 : 8).map(p => ({ t: p.name })), ...(n > 8 ? [{ t: `+${n - 7} more`, w: 500, s: 12 }] : []), kind];
+    who.push([on ? 2 : 1, () => tag(v, x, y, all, 22, on) || n > 1 && tag(v, x, y, [{ t: `${c[0].name} +${n - 1}` }, kind], 22)]) } }   // one name per line; no room for all of them: the first and how many more
 }
 function man(p, x, y, on) {
   const r = 8; cx.save(); cx.translate(x, y); cx.rotate(p.h + cam.yaw); cx.beginPath(); cx.moveTo(r + 3, 0); cx.lineTo(-r * .8, r * .85); cx.lineTo(-r * .35, 0); cx.lineTo(-r * .8, -r * .85); cx.closePath(); cx.lineJoin = 'round'; cx.lineWidth = on ? 6 : 4; cx.strokeStyle = on ? C.accent : C.body; cx.stroke(); cx.fillStyle = tint(p); cx.fill(); cx.restore();
@@ -155,8 +156,9 @@ let who = [];
 function tag(p, x, y, rows, gap, force) {
   const w = Math.max(...rows.map(r => { cx.font = `${r.w || 600} ${r.s || 12.5}px ${font}`; return cx.measureText(r.t).width })), h = rows.length * 14, R = x + gap, L = x - gap - w, M = x - w / 2, m = y - h / 2;
   const at = [[R, m], [L, m], [R, m + 14], [R, m - 14], [L, m + 14], [L, m - 14], [M, y + gap - 2], [M, y - gap - h + 2]], ok = i => free(at[i][0] - 2, at[i][1], w + 4, h);
-  let i = p.tag !== undefined && ok(p.tag) ? p.tag : at.findIndex((_, n) => ok(n)); if (i < 0) { if (!force) return; i = 0 } p.tag = i;   // stays on its side while there is room
-  rows.forEach((r, n) => text(r.t, at[i][0], at[i][1] + n * 14 + 11, { force: 1, w: r.w, s: r.s || 12.5, c: r.c })); hits.push({ u: p, x: at[i][0], y: at[i][1], w, h });
+  let i = p.tag !== undefined && ok(p.tag) ? p.tag : at.findIndex((_, n) => ok(n)); if (i < 0) { if (!force) return false; i = 0 } p.tag = i;   // stays on its side while there is room
+  const k = i > 5 ? .5 : at[i][0] === L ? 1 : 0;   // lined up against the arrow
+  rows.forEach((r, n) => { cx.font = `${r.w || 600} ${r.s || 12.5}px ${font}`; text(r.t, at[i][0] + (w - cx.measureText(r.t).width) * k, at[i][1] + n * 14 + 11, { force: 1, w: r.w, s: r.s || 12.5, c: r.c }) }); hits.push({ u: p, x: at[i][0], y: at[i][1], w, h }); return true;
 }
 function people(sel) {
   const L = []; for (const p of P) { if (p.veh && st.lay.vehicles) continue; const q = cam.pr(p.x, p.y, 1); if (q && q[0] > -30 && q[0] < cw + 30 && q[1] > -30 && q[1] < ch + 30) L.push([p, q[0], q[1]]) }
