@@ -71,7 +71,7 @@ function take(raw) {
     if (on || v.empty === undefined) v.empty = Date.now(); Object.assign(v, { name: plain(l[3]) || l[2].split('/').pop().replace(/\.et$/, '').replace(/_/g, ' '), kind: kindOf(l[2]), side: l[4], dmg: 100 - (+l[10] < 0 ? 100 : +l[10]), fuel: +l[11], eng: l[13] === undefined ? undefined : l[13] === '1', aboard: on, idle: Math.floor((Date.now() - v.empty) / 6e4) }); place(v, num(l[5]), W - num(l[6]), num(l[8]), num(l[9])) }); sync(V, got);
   got = new Set(); const names = new Set(P.map(p => p.id).concat(OFF.map(p => p.id))); OFF.length = 0;
   rows('P').forEach(l => { const id = 'p' + l[1]; if (!fresh && !names.has(id)) say('info', l[2] + ' joined'); names.delete(id); if (l[11] === 'none' || !l[5]) return OFF.push({ id, name: l[2] });
-    got.add(id); let p = old(P, id); if (!p) P.push(p = { t: 'p', id, key: l[1], trail: [], since: 0 }); const was = p.state; Object.assign(p, { name: l[2], side: l[3], squad: plain(l[4]), hp: +l[10] < 0 ? 100 : +l[10], blood: l[13] === undefined ? -1 : +l[13], hurt: l[14] || '', state: l[11], veh: V.find(v => v.key === l[12]) || null }); place(p, num(l[5]), W - num(l[6]), num(l[8]), num(l[9]));
+    got.add(id); let p = old(P, id); if (!p) P.push(p = { t: 'p', id, key: l[1], trail: [], since: 0 }); const was = p.state; Object.assign(p, { name: l[2], side: l[3], squad: plain(l[4]), hp: +l[10] < 0 ? 100 : +l[10], blood: l[13] === undefined ? -1 : +l[13], hurt: l[14] || '', drive: l[15] === '1', state: l[11], veh: V.find(v => v.key === l[12]) || null }); place(p, num(l[5]), W - num(l[6]), num(l[8]), num(l[9]));
     if (!fresh && was && was !== p.state) { if (p.state === 'dead') say('warn', p.name + ' died', p); else if (p.state === 'down') say('warn', p.name + ' is unconscious', p) } }); sync(P, got);
   got = new Set(); rows('B').forEach(l => { const id = 'o' + l[1], name = plain(l[2]); got.add(id); let o = old(O, id); if (!o) O.push(o = { t: 'o', id, next: [], since: 0 }); const was = o.own, had = o.side, own = l[10] && l[10] !== l[3] ? 'c' : !l[3] ? 'n' : l[3] === LS.side ? 'f' : 'e';
     Object.assign(o, { name, side: l[3], by: l[10], kind: KIND[l[4]] || 'Base', pts: l[4] === 'hq' ? 0 : 1, x: +l[5], y: W - l[6], r: +l[7], sup: +l[8], max: +l[9], prog: +l[11], own });
@@ -98,7 +98,7 @@ const LAY = [['players', 'Players'], ['vehicles', 'Vehicles'], ['objectives', 'O
 let cv, cx, glv, ren, cam, cw = 0, ch = 0, dpr = 1, hits = [], C = {}, ckey = '', built = false, last = 0, raf = 0, lastPaint = 0, sig = '', settle = 0, font = 'Inter,sans-serif', hfont = font;
 const OWN = { f: 'Ours', e: 'Enemy', c: 'Being captured', n: 'Neutral' }, ZMAX = 3.2, ZMIN = .03;
 const gridRef = p => String(Math.floor(clamp(p.x, 0, W - 1) / 10)).padStart(4, '0') + ' ' + String(Math.floor(clamp(W - p.y, 0, W - 1) / 10)).padStart(4, '0');
-const all = () => [...P, ...V, ...O], find = id => all().find(u => u.id === id), crew = v => P.filter(p => p.veh === v);
+const all = () => [...P, ...V, ...O], find = id => all().find(u => u.id === id), crew = v => P.filter(p => p.veh === v).sort((a, b) => !!b.drive - !!a.drive);   // the driver first
 const clockTxt = () => { const m = Math.floor(st.time * 60) % 1440; return String(m / 60 | 0).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0') };
 
 function colors() {
