@@ -21,7 +21,7 @@ WORK = settings.LOCAL_DIR / "script-test"
 MISSION = "{ECC61978EDCC2B5A}Missions/23_Campaign.conf"
 NEED_FREE = 1_500_000_000       # bytes of free memory before starting
 START_MAX = 90                  # seconds one start may take
-CLOSE = 8                       # how exact the answer is
+CLOSE = 16                      # stop when the room is known to within this many: the middle is at most 8 off
 
 
 class Stopped(Exception):
@@ -97,8 +97,8 @@ class ScriptTest:
         self._stop = threading.Event()
         self.state = {"running": False}
 
-    def start(self, mods: list[dict], expect: int, quick=False, done=None):
-        """mods: [{id, name, version}] that would be on. expect: the estimated room, a first guess."""
+    def start(self, mods: list[dict], expect: int, margin: int, quick=False, done=None):
+        """mods: [{id, name, version}] that would be on. expect: the estimated room, give or take margin."""
         with self._lock:
             if self.state.get("running"):
                 raise RuntimeError("A test is already running.")
@@ -109,16 +109,16 @@ class ScriptTest:
             if free_memory() < NEED_FREE:
                 raise RuntimeError("Not enough free memory for a test server right now. Close Arma or other big programs first.")
             self._stop.clear()
-            self.state = {"running": True, "step": 0, "steps": 1 if quick else 9, "text": "Starting the test server"}
-        threading.Thread(target=self._run, args=(exe, mods, expect, quick, done), daemon=True).start()
+            self.state = {"running": True, "step": 0, "steps": 1 if quick else 7, "text": "Starting the test server"}
+        threading.Thread(target=self._run, args=(exe, mods, expect, margin, quick, done), daemon=True).start()
 
     def stop(self):
         self._stop.set()
 
-    def _run(self, exe, mods, expect, quick, done):
+    def _run(self, exe, mods, expect, margin, quick, done):
         try:
             try:
-                r = self._measure(exe, mods, expect, quick)
+                r = self._measure(exe, mods, expect, margin, quick)
             finally:
                 shutil.rmtree(WORK, ignore_errors=True)
             if done:
@@ -129,7 +129,7 @@ class ScriptTest:
         except Exception as e:  # noqa: BLE001 - shown on the page
             self.state = {"running": False, "error": str(e)}
 
-    def _measure(self, exe, mods, expect, quick) -> dict:
+    def _measure(self, exe, mods, expect, margin, quick) -> dict:
         have = scriptcost.local_mods()
         missing = [m for m in mods if m["id"] not in have]
         other = [dict(m, here=have[m["id"]][1]) for m in mods
@@ -139,26 +139,38 @@ class ScriptTest:
             raise RuntimeError("None of these mods are on this PC yet. Join the server once, so the game downloads them.")
         out = {"missing": missing, "other": other, "quick": bool(quick),
                "mods": [{"id": i, "version": have[i][1]} for i in ids]}
-        kind, line = self._try(exe, ids, 0, "Checking whether this list starts")
-        if kind != "ok":
-            return {**out, "starts": False, "why": kind, "line": line}
         if quick:
-            return {**out, "starts": True}
-        lo, hi, n, jump = 0, scriptcost.FREE + 400, max(CLOSE, expect), 160
-        while hi - lo > CLOSE:
-            n = min(max(n, lo + 1), hi - 1)
-            kind, line = self._try(exe, ids, n, "Measuring the room left")
+            kind, line = self._try(exe, ids, 0, "Checking whether this list starts")
+            return {**out, "starts": kind == "ok", **({} if kind == "ok" else {"why": kind, "line": line})}
+        # Every start takes the same time however many mods it has, so what counts is few starts: begin just below and
+        # above the expected room, step further out only if that was wrong, then halve what is left.
+        top = scriptcost.FREE + 400
+        expect, step = min(max(0, expect), scriptcost.FREE), max(12, margin // 4)
+        lo, hi = -1, top                               # lo: starts with this many extra types, hi: doesn't
+        n = max(0, expect - step)
+        while hi > 0 and (lo < 0 or hi - lo > CLOSE):    # never "does not start" without trying the bare list
+            kind, line = self._try(exe, ids, n, "Measuring the room left" if n else "Checking whether this list starts")
             if kind == "ok":
                 lo = n
-                n = lo + jump if hi > scriptcost.FREE else (lo + hi) // 2
             elif kind == "limit":
                 hi = n
-                n = hi - jump if not lo else (lo + hi) // 2
+            elif n:                                    # something else: is it the list itself?
+                kind, line = self._try(exe, ids, 0, "Checking whether this list starts")
+                if kind == "ok":
+                    raise RuntimeError("The test server failed in an unexpected way. Try again.")
+            if kind not in ("ok", "limit"):
+                return {**out, "starts": False, "why": kind, "line": line}
+            step *= 2
+            if lo < 0:
+                n = max(0, hi - step)
+            elif hi == top:
+                n = min(max(expect + step // 2, lo + step), top - 1)
             else:
-                raise RuntimeError(f"The test server failed in another way: {line or kind}")
-            jump *= 3
-            left = max(0, hi - lo) if hi <= scriptcost.FREE else 1200
-            self.state["steps"] = self.state["step"] + max(0, (left // CLOSE).bit_length())
+                n = (lo + hi) // 2
+            known = lo >= 0 and hi < top
+            self.state["steps"] = self.state["step"] + (max(0, ((hi - lo - 1) // CLOSE).bit_length()) if known else 5)
+        if lo < 0:
+            return {**out, "starts": False, "why": "limit", "line": ""}
         return {**out, "starts": True, "room": (lo + hi) // 2}
 
     def _try(self, exe, ids, n, text) -> tuple[str, str]:

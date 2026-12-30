@@ -159,7 +159,7 @@ class Budget:
                 self._tests = (time.time(), self._tests[1])
         return self._tests[1]
 
-    def run_test(self, mods, expect, quick):
+    def run_test(self, mods, expect, margin, quick):
         def done(r):
             row = {"at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"), "by": self._files.user,
                    "starts": r["starts"], "why": r.get("why", ""), "line": r.get("line", ""), "room": r.get("room"),
@@ -175,4 +175,4 @@ class Budget:
                 self._files.write_json(RESULT, doc)
             except Exception:  # noqa: BLE001 - this person still sees the result
                 traceback.print_exc()
-        self.test.start(mods, expect, quick, done)
+        self.test.start(mods, expect, margin, quick, done)

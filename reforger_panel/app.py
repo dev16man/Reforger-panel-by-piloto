@@ -613,15 +613,21 @@ class Api:
         return _ok(**self._budget.state(clean, bool(fresh)), tests=self._budget.tests(bool(fresh)))
 
     @action
-    def script_test(self, mods, expect=0, quick=False):
+    def script_test(self, mods, expect=0, margin=400, quick=False):
         """Start this list on this PC (never on the server) to see if it fits. The page then asks script_budget."""
         self._need_sftp()
-        self._budget.run_test(_budget_mods(mods), int(expect), bool(quick))
+        self._budget.run_test(_budget_mods(mods), int(expect), int(margin), bool(quick))
         return _ok()
 
     @action
     def script_test_stop(self):
         self._budget.test.stop()
+        return _ok()
+
+    @action
+    def get_test_tool(self):
+        """Steam's own install window for the free Arma Reforger Server tool; the person confirms it there."""
+        os.startfile("steam://install/1874900")
         return _ok()
 
     @action
