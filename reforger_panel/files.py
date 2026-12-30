@@ -11,12 +11,13 @@ import hashlib
 import json
 import posixpath
 import re
+import struct
 import threading
 import time
 
 import asyncssh
 
-from . import __version__, settings
+from . import __version__, scriptcost, settings
 
 P = settings.PANEL_DIR
 MAX_EDIT_BYTES = 5_000_000
@@ -68,6 +69,7 @@ class Files:
         self._last_use = 0.0
         self._console = {"path": "", "offset": 0}
         self._hist_cache: dict[str, tuple] = {}
+        self._starts: dict[str, tuple] = {}          # server logs already looked at for start crashes
         self._connecting = None          # asyncio.Lock, made on the loop: one connect at a time
         self._fails = 0                  # failed connects in a row
         self._retry_at = 0.0             # no new connect before this time
@@ -684,6 +686,110 @@ class Files:
             return {"file": dirs[-1], "errors": errors, "restored": any("Session restored" in ln for ln in lines),
                     "last_save": saves[-1][:12].strip() if saves else ""}
         return self.run(go())
+
+    # ------------------------------------------------------------------ script budget
+    async def _read_part(self, f, off, n) -> bytes:
+        buf, starts = bytearray(n), iter(range(0, n, READ_CHUNK))
+
+        async def worker():
+            for at in starts:
+                end = min(n, at + READ_CHUNK)
+                while at < end:
+                    data = await f.read(end - at, off + at)
+                    if not data:
+                        raise FileChanged("The file changed while it was being read. Try again.")
+                    buf[at:at + len(data)] = data
+                    at += len(data)
+                    self._last_use = _now()
+        await asyncio.gather(*(worker() for _ in range(min(16, n // READ_CHUNK + 1))))
+        return bytes(buf)
+
+    def server_mods(self, ids) -> dict:
+        """{GUID: (folder, version)} of the mods downloaded on the server."""
+        async def go():
+            s, root, out = await self._s(), f"{settings.PROFILE_DIR}/addons", {}
+            want = {f.rsplit("_", 1)[-1]: f for f in await s.listdir(root) if f.rsplit("_", 1)[-1] in set(ids)}
+            gate = asyncio.Semaphore(8)
+
+            async def one(guid, folder):
+                async with gate:
+                    try:
+                        ver = scriptcost.version_of(await self._read_bytes(f"{root}/{folder}/ServerData.json"))
+                    except asyncssh.SFTPError:
+                        ver = ""
+                    out[guid] = (f"{root}/{folder}", ver)
+            await asyncio.gather(*(one(g, f) for g, f in want.items()))
+            return out
+        return self.run(go(), timeout=120)
+
+    def server_scripts(self, folder) -> list[str]:
+        """The script files of one mod on the server, without downloading the rest of its .pak files."""
+        async def go():
+            s, out = await self._s(), []
+            for name in sorted(n for n in await s.listdir(folder) if n.endswith(".pak")):
+                async with s.open(f"{folder}/{name}", "rb") as f:
+                    size, o, index = (await f.stat()).size or 0, 12, b""
+                    while o + 8 <= size:
+                        kind, n = struct.unpack(">4sI", await self._read_part(f, o, 8))
+                        if kind == b"FILE":
+                            index = await self._read_part(f, o + 8, n)
+                            break
+                        o += 8 + n
+                    groups = []                            # neighbours are read together
+                    for _, off, packed, real in sorted(scriptcost.pak_index(index), key=lambda x: x[1]) if index else []:
+                        if groups and off - groups[-1][1] < READ_CHUNK and off + packed - groups[-1][0] < 1_000_000:
+                            groups[-1][1] = max(groups[-1][1], off + packed)
+                            groups[-1][2].append((off, packed, real))
+                        else:
+                            groups.append([off, off + packed, [(off, packed, real)]])
+                    for a, b, parts in groups:
+                        data = await self._read_part(f, a, b - a)
+                        out += [scriptcost.unpack(data[off - a:off - a + packed], real) for off, packed, real in parts]
+            return out
+        return self.run(go(), timeout=180)
+
+    def last_start(self) -> dict:
+        """Did the server's newest start crash while loading its scripts? Then also: which mods are new since the
+        last start that worked. {"kind": "" | "limit" | "statics" | "compile", "log", "new": [GUID]}"""
+        big, cache = 1_500_000, self._starts           # a log this long is from a server that did start
+
+        async def look(s, name):
+            path = f"{settings.LOGS_DIR}/{name}/console.log"
+            try:
+                size = (await s.stat(path)).size or 0
+                hit = cache.get(name)
+                if hit and hit[0] == size:
+                    return hit[1]
+                async with s.open(path, "rb") as f:
+                    text = (await self._read_part(f, 0, min(size, big))).decode("utf-8", "replace")
+            except (asyncssh.SFTPNoSuchFile, FileChanged):
+                return {"kind": "", "started": False, "mods": []}
+            r = {**(scriptcost.crash_reason(text) if size <= big else {"kind": ""}),
+                 "started": text.count("Module: Game; loaded") >= 2,       # the base game first, then with the mods
+                 "mods": scriptcost.loaded_mods(text)}
+            cache[name] = (size, r)
+            return r
+
+        async def go():
+            s = await self._s()
+            names = sorted((e.filename for e in await s.readdir(settings.LOGS_DIR) if e.filename.startswith("logs_")),
+                           reverse=True)[:12]
+            for i, name in enumerate(names):
+                if name in cache and cache[name][1]["started"] and not cache[name][1]["kind"]:
+                    return {"kind": ""}                    # running: nothing to read again
+                r = await look(s, name)
+                if r["kind"]:
+                    new = []
+                    for older in names[i + 1:]:
+                        o = await look(s, older)
+                        if o["started"] and o["mods"]:
+                            new = [g for g in r["mods"] if g not in o["mods"]]
+                            break
+                    return {"kind": r["kind"], "line": r.get("line", ""), "log": name, "new": new}
+                if r["started"] or i:
+                    return {"kind": ""}
+            return {"kind": ""}                            # the newest one may still be starting: then the one before
+        return self.run(go(), timeout=120)
 
     def archive_save(self, scenario: str) -> list[str]:
         """Move the scenario's save folders to panel/save-archive, so the next start begins fresh.

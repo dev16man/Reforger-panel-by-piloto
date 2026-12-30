@@ -17,6 +17,7 @@ if (/[?&]demo\b/.test(location.search)) {
   window.__favs = [{ user: 'DonPiloto', favs: [fm('59727DAE364DEADB', 'WCS Weapons', 3)], lists: [{ id: 'a1', name: 'Weapons to try', at: '', mods: [fm('5AAAAAAAAAAAAAA1', 'Night Vision Overhaul', 2), fm('5AAAAAAAAAAAAAA2', 'Suppressor Pack', 1)] }] },
     { user: 'Kestrel', favs: [fm('591AF5BDA9F7CE8B', 'Conflict Extended', 9), fm('5AAAAAAAAAAAAAA3', 'Better Trucks', 4)], lists: [{ id: 'k1', name: 'Winter event', at: '', mods: [fm('5AAAAAAAAAAAAAA4', 'Snow Everon', 5)] }] }];
   window.DEMO_API = {
+    script_crash: () => ok({ kind: '' }), script_budget: () => ok({ rows: {}, busy: { running: false }, limit: 4557, overlap: .93, tool: true, test: {}, tests: {} }), script_test: () => ok({}), script_test_stop: () => ok({}),
     connect: () => ok({ user: 'DonPiloto', role: 'modder', is_owner: true, can_control: true, version: '0.3.0' }),
     show_qpanel: () => ok(), hide_qpanel: () => ok(), logout: () => ok({ message: 'logged out' }),
     dashboard: () => { const n = 8 + Math.round(Math.random() * 2); return ok({ a2s: { name: 'Demo Reforger Server', map: 'Everon', players: n, max_players: 64, version: '1.6.0.89' }, peak: 14, sftp: demoSftp() }); },
@@ -102,4 +103,24 @@ if (/[?&]demo\b/.test(location.search)) {
     const status = checks.some(x => x.k === 'bad') ? 'bad' : checks.some(x => x.k === 'warn') ? 'warn' : 'ok';
     return wait({ ok: true, enabled: true, auto: !('everdead_saves' in feat), status, checks, points, newest: points ? new Date(Date.now() - 4.2e5).toISOString() : '', newest_bytes: points ? 77800 : 0, interval: 10 }, 500);
   };
+}
+/* ?demo&budget: a full mod list for the Script budget tab. &crash adds a crashed start, &over a list that is too big. */
+if (window.DEMO_API && /[?&](budget|crash|over)\b/.test(location.search)) {
+  const A = window.DEMO_API, q = k => new RegExp('[?&]' + k + '\\b').test(location.search), wait = (v, ms = 150) => new Promise(r => setTimeout(() => r(v), ms));
+  const L = [['Outbreak Zombies', 714], ['Weapon Pack Core', 378, 'measured'], ['Creature AI', 366], ['Quartermaster', 263, 'measured'], ['Crashed Saucers', 259, 'count', 2], ['Invasion Waves', 230, 'count', 2], ['Rope Tools', 229],
+    ['Vehicle Limiter', 169], ['Trusted Roles', 169, 'near'], ['Cockpit Displays', 117, 'near'], ['Squad Screen', 116, 'measured'], ['Horror Sounds', 102], ['Island Outbreak', 101, 'count', 0], ['Infection', 94, 'count', 0], ['Lanterns', 41], ['Better Compass', 12], ['New Helicopter', null, 'none'], ['Camo Pack', 0], ['Desert Skins', 0], ['Winter Trees', 0]];
+  const id = i => '5C' + String(i).padStart(14, '0'), rest = 1500 + (q('over') ? 900 : 0), info = {}, t0 = Date.now();
+  L.push(['Core Systems', rest]);
+  const mods = L.map(([name], i) => (info[id(i)] = { id: id(i), name, author: 'someone', version: '1.0.' + i, size: 4e7 * (i + 1), thumb: '', tags: [], scenarios: [], deps: L[i][3] == null ? [] : [{ id: id(L[i][3]), name: L[L[i][3]][0] }] }, { modId: id(i), name, on: i !== 7 }));
+  let test = { running: false }, tests = {};
+  A.mods_state = () => wait({ ok: true, mods: mods.map(m => ({ ...m })), info, scenario: '{ABC}Missions/Conflict.conf', presets: [], added: {} });
+  A.script_budget = list => { const done = Math.min(L.length, Math.floor((Date.now() - t0) / 250)), rows = {};
+    list.forEach(m => { const i = +m.id.slice(2); if (i < done) rows[m.id] = { for: m.version, cost: L[i][1], src: L[i][2] || 'count', ver: m.version }; });
+    return wait({ ok: true, rows, busy: { running: done < L.length, done, total: L.length, error: '' }, limit: 4557, overlap: .93, tool: true, test: { ...test }, tests }); };
+  A.script_test = (list, expect, quick) => { let n = 0; test = { running: true, step: 1, steps: quick ? 1 : 8, text: 'Checking whether this list starts' };
+    const used = list.reduce((a, m) => a + (L[+m.id.slice(2)][1] || 0), 0) * .93 - 60, iv = setInterval(() => { if (!test.running) return clearInterval(iv); if (++n < (quick ? 2 : 8)) { test.step = quick ? 1 : n + 1; test.text = 'Measuring the room left'; return; }
+      clearInterval(iv); const starts = used < 4557, r = { at: new Date().toISOString(), by: 'DonPiloto', starts, why: starts ? '' : 'limit', room: starts && !quick ? Math.round(4557 - used) : null, exact: true, mods: list.map(m => ({ id: m.id, version: m.version, cost: L[+m.id.slice(2)][1] || 0 })) };
+      if (!quick || !starts) tests = { ...tests, last: r, ...(r.room != null ? { fit: r } : {}) }; test = { running: false, result: { ...r, quick, missing: [], other: [] } }; }, 900); return wait({ ok: true }); };
+  A.script_test_stop = () => { test = { running: false, stopped: true }; return wait({ ok: true }); };
+  if (q('crash')) A.script_crash = () => wait({ ok: true, kind: 'limit', line: '', log: 'logs_2026-12-30_17-53-28', new: [id(16), id(4)] });
 }

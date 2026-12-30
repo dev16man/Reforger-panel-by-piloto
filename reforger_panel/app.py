@@ -15,7 +15,7 @@ import traceback
 import asyncssh
 import webview
 
-from . import __version__, mapfiles, net, settings, update, workshop
+from . import __version__, budget, mapfiles, net, settings, update, workshop
 from .tracker import Tracker
 from .files import Conflict, FileChanged, Files, json_changes, scenario_guid, text_changes
 from .qpanel import PERMISSIONS, NeedsPerson, QPanel, SubUsers
@@ -39,7 +39,7 @@ def _err(msg, **data):
     return {"ok": False, "error": str(msg), **data}
 
 
-QUIET = {"live_map", "map_files", "keep_draft", "take_draft", "activity_qpanel", "win", "host_stats", "ui_prefs", "quick_status", "renew_lock", "console_tail", "locks", "dashboard", "players", "presence", "player_history",
+QUIET = {"script_budget", "script_crash", "live_map", "map_files", "keep_draft", "take_draft", "activity_qpanel", "win", "host_stats", "ui_prefs", "quick_status", "renew_lock", "console_tail", "locks", "dashboard", "players", "presence", "player_history",
          "qpanel_status", "activity", "mods_state", "config_form", "saved_lists", "list_dir", "bans", "recent_sessions", "owner_overview"}
 
 
@@ -90,6 +90,7 @@ class Api:
         self._saved_lock = threading.Lock()
         self._map_asked = 0.0                        # when the live map mod was last told that someone is looking
         self._maps = mapfiles.MapFiles(self._files, UI.parent / "map-data")
+        self._budget = budget.Budget(self._files)
         self._filling = False                        # working out when each mod was added
         self._draft, self._crashed = None, False     # the page's unsaved work, in memory only
 
@@ -603,6 +604,30 @@ class Api:
         info = workshop.many([m["modId"] for m in mods if m.get("modId")], bool(fresh))
         return _ok(mods=mods, info=info, scenario=game.get("scenarioId", ""),
                    presets=self._files.read_json(PRESETS, []), added=self._added([m.get("modId") for m in mods]))
+
+    # ------------------------------------------------------------------ script budget
+    @action
+    def script_budget(self, mods, fresh=False):
+        self._need_sftp()
+        clean = _budget_mods(mods)
+        return _ok(**self._budget.state(clean, bool(fresh)), tests=self._budget.tests(bool(fresh)))
+
+    @action
+    def script_test(self, mods, expect=0, quick=False):
+        """Start this list on this PC (never on the server) to see if it fits. The page then asks script_budget."""
+        self._need_sftp()
+        self._budget.run_test(_budget_mods(mods), int(expect), bool(quick))
+        return _ok()
+
+    @action
+    def script_test_stop(self):
+        self._budget.test.stop()
+        return _ok()
+
+    @action
+    def script_crash(self):
+        self._need_sftp()
+        return _ok(**self._files.last_start())
 
     # when each mod joined the list: {"filled": bool, "mods": {modId: {"at", "by"} or {"before"}}}
     def _added(self, ids) -> dict:
@@ -1255,6 +1280,15 @@ TESTED = {EVERDEAD: "0.2.9", FIX_MOD: "1.0.8", INFECTION: "1.4.9"}   # versions 
 TESTED_TOO = {FIX_MOD: {"1.0.5", "1.0.6", "1.0.7"}}   # older ones that were tested as well
 TESTED_GAME = "1.9.0.42"
 MAP_ACTIONS = {"map-teleport", "map-heal", "map-repair", "map-delete"}   # logged up to 0.4.45, no longer shown
+def _budget_mods(mods) -> list[dict]:
+    out = {}
+    for m in mods or []:
+        i = str(m.get("id", "")).upper()
+        if re.fullmatch(r"[0-9A-F]{16}", i):
+            out[i] = {"id": i, "name": str(m.get("name", ""))[:100], "version": str(m.get("version") or "")[:40]}
+    return list(out.values())
+
+
 LIVE_MAP = f"{settings.PROFILE_DIR}/profile/COC_LiveMap/live.txt"
 
 
