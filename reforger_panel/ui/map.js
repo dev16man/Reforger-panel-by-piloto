@@ -125,7 +125,7 @@ function ringOnGround(x, y, r, col, dash, w = 1.5, fill = 0) {
   cx.beginPath(); let ok = 0; for (let i = 0; i <= 56; i++) { const a = i / 56 * TAU, p = cam.pr(x + Math.cos(a) * r, y + Math.sin(a) * r, 2); if (!p) return; ok++ ? cx.lineTo(p[0], p[1]) : cx.moveTo(p[0], p[1]) }
   if (fill) { cx.globalAlpha = fill; cx.fillStyle = col; cx.fill() } cx.globalAlpha = .9; cx.setLineDash(dash || []); cx.strokeStyle = col; cx.lineWidth = w; cx.stroke(); cx.setLineDash([]); cx.globalAlpha = 1;
 }
-let later = [], names = [];
+let later = [], names = [], big = [];   // names go on in this order: big places, players, other places, empty vehicles
 function objective(o, now) {
   const p = cam.pr(o.x, o.y); if (!p || p[0] < -40 || p[0] > cw + 40 || p[1] < -40 || p[1] > ch + 60) return; const [x, y] = p, c = C[o.own], on = st.sel === o.id, k = on || o.own === 'c' || !o.pts ? 1 : clamp(p[2] / .15, .42, 1);   // 84 of them: small from far away
   if (st.lay.rings && o.r * p[2] > 14) ringOnGround(o.x, o.y, o.r, c, o.own === 'f' ? null : [6, 5], 1.3, .1);
@@ -135,7 +135,7 @@ function objective(o, now) {
   if (o.own === 'c') { cx.beginPath(); cx.arc(0, 0, 17, -Math.PI / 2, -Math.PI / 2 + TAU * o.prog / 100); cx.lineWidth = 4; cx.strokeStyle = c; cx.stroke() }
   cx.strokeStyle = C.paper ? c : C.text; cx.lineWidth = 1.7; cx.beginPath(); if (!o.pts) { cx.moveTo(-6, 5); cx.lineTo(0, -6); cx.lineTo(6, 5); cx.closePath(); cx.stroke() } else if (k > .6) { cx.moveTo(-3.5, 6); cx.lineTo(-3.5, -6); cx.lineTo(5, -3); cx.lineTo(-3.5, 0); cx.stroke() } cx.restore();
   boxes.push([x - 16 * k, y - 14 * k, 32 * k, 28 * k]); hits.push({ u: o, x: x - 16 * k, y: y - 15 * k, w: 32 * k, h: 30 * k });
-  const big = on || o.own === 'c' || !o.pts, label = () => { if (text(o.name, x, y + 9 + 21 * k, { mid: 1, s: big || k === 1 ? 12.5 : 12, w: big || k === 1 ? 700 : 600, force: big }) && (big || p[2] > .13)) text(o.own === 'c' ? `${Math.round(o.prog)}% captured` : o.pts && !LIVE ? o.pts + ' pts' : o.kind, x, y + 23 + 21 * k, { mid: 1, s: 12, w: 500, c }) }; if (big) names.unshift(label); else if (p[2] > .055 && st.lay.names) names.push(label);
+  const main = on || o.own === 'c' || !o.pts, name = () => { if (text(o.name, x, y + 9 + 21 * k, { mid: 1, s: main || k === 1 ? 12.5 : 12, w: main || k === 1 ? 700 : 600, force: main }) && (main || p[2] > .13)) text(o.own === 'c' ? `${Math.round(o.prog)}% captured` : o.pts && !LIVE ? o.pts + ' pts' : o.kind, x, y + 23 + 21 * k, { mid: 1, s: 12, w: 500, c }) }; if (main) big.push(name); else if (p[2] > .055 && st.lay.names) names.push(name);
 }
 const HULL = (() => { const h = new Path2D(), t = new Path2D(), k = new Path2D(), c = new Path2D(); h.ellipse(2, 0, 9, 4.6, 0, 0, 7); h.rect(-15, -1.2, 9, 2.4); h.rect(-16, -4, 2.4, 8); t.rect(-9, -6.5, 18, 13); t.rect(7, -1.2, 10, 2.4); k.rect(-11, -5, 15, 10); k.rect(5.5, -4.5, 6, 9); c.roundRect(-9, -5, 18, 10, 3); return { heli: h, tank: t, truck: k, car: c } })();
 function vehicle(v, now) {
@@ -144,21 +144,55 @@ function vehicle(v, now) {
   cx.save(); cx.translate(x, y); cx.rotate(v.h + cam.yaw); cx.lineJoin = 'round'; const s = (v.kind === 'heli' ? 1.15 : 1) * clamp(p[2] * .9, 1, 2); cx.scale(s, s); cx.lineWidth = on ? 6 : 4; cx.strokeStyle = on ? C.accent : C.body; cx.stroke(B); cx.fillStyle = c; cx.fill(B);
   if (v.kind === 'heli') { cx.rotate(still || !(v.eng === undefined ? v.sp > 1.5 : v.eng) ? .6 : now / 90);   /* mods before 1.0.2 don't send the engine: moving counts */ cx.globalAlpha = .8; cx.lineWidth = 1.6; cx.strokeStyle = c; cx.beginPath(); cx.moveTo(-14, 0); cx.lineTo(14, 0); cx.moveTo(0, -14); cx.lineTo(0, 14); cx.stroke() } cx.restore();
   if (n) { cx.beginPath(); cx.arc(x + 12, y - 11, 7.5, 0, 7); cx.fillStyle = C.body; cx.fill(); cx.lineWidth = 1.5; cx.strokeStyle = c; cx.stroke(); cx.fillStyle = C.paper ? C.f : C.text; cx.font = `700 11px ${font}`; cx.textAlign = 'center'; cx.fillText(n, x + 12, y - 7.1); cx.textAlign = 'left' }
-  boxes.push([x - 13, y - 13, 32, 26]); hits.push({ u: v, x: x - 15, y: y - 15, w: 34, h: 30 }); if (st.lay.names) later.push(() => text(v.name, x + 22, y + 5, { w: 500, s: 12, force: on }));
+  boxes.push([x - 13, y - 13, 32, 26]); hits.push({ u: v, x: x - 15, y: y - 15, w: 34, h: 30 }); if (st.lay.names) { if (!n) later.push(() => text(v.name, x + 22, y + 5, { w: 500, s: 12, force: on })); else { const c = crew(v); who.push([2, () => label('v' + v.id, [{ x, y }], [{ t: c.slice(0, 3).map(p => p.name).join(', ') + (n > 3 ? ` +${n - 3}` : ''), u: n === 1 ? c[0] : v }, { t: v.name, u: v, w: 500, s: 12 }], 22)]) } }
 }
 function man(p, x, y, on) {
-  const r = 8; cx.save(); cx.translate(x, y); cx.rotate(p.h + cam.yaw); cx.beginPath(); cx.moveTo(r + 3, 0); cx.lineTo(-r * .8, r * .85); cx.lineTo(-r * .35, 0); cx.lineTo(-r * .8, -r * .85); cx.closePath(); cx.lineJoin = 'round'; cx.lineWidth = on ? 6 : 4; cx.strokeStyle = on ? C.accent : C.body; cx.stroke(); cx.fillStyle = p.state === 'dead' ? C.n : LIVE && p.side && p.side !== LS.side ? C.e : p.hp < 40 || p.state === 'down' ? C.c : C.f; cx.fill(); cx.restore();
+  const r = 8; cx.save(); cx.translate(x, y); cx.rotate(p.h + cam.yaw); cx.beginPath(); cx.moveTo(r + 3, 0); cx.lineTo(-r * .8, r * .85); cx.lineTo(-r * .35, 0); cx.lineTo(-r * .8, -r * .85); cx.closePath(); cx.lineJoin = 'round'; cx.lineWidth = on ? 6 : 4; cx.strokeStyle = on ? C.accent : C.body; cx.stroke(); cx.fillStyle = tint(p); cx.fill(); cx.restore();
+}
+const tint = p => p.state === 'dead' ? C.n : LIVE && p.side && p.side !== LS.side ? C.e : p.hp < 40 || p.state === 'down' ? C.c : C.f;
+// Everyone keeps their own arrow and name. Arrows on the same spot are pushed apart just enough to tell them apart, with a thin line to the real spot.
+const GAP = 23, ROWS = 12, sides = new Map(); let who = [], eased = 0;
+function spread(L, icons) {
+  L.sort((a, b) => a.p.id < b.p.id ? -1 : 1).forEach((q, i) => { q.x += Math.cos(i * 2.4) * .5; q.y += Math.sin(i * 2.4) * .5 });
+  for (let n = L.length > 60 ? 30 : 0; n < 50; n++) { let hit = false; for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) { const a = L[i], b = L[j], dx = b.x - a.x, dy = b.y - a.y; if (dx > GAP || dx < -GAP || dy > GAP || dy < -GAP) continue; const d = Math.hypot(dx, dy) || .01; if (d >= GAP - .3) continue; const k = (GAP - d) / d / 2; a.x -= dx * k; a.y -= dy * k; b.x += dx * k; b.y += dy * k; hit = true }
+    for (const a of L) for (const o of icons) { const dx = a.x - o.x, dy = a.y - o.y, d = Math.hypot(dx, dy) || .01; if (d < o.r - .3) { a.x += dx * (o.r - d) / d; a.y += dy * (o.r - d) / d; hit = true } } if (!hit) break }
+  const now = performance.now(), ease = 1 - Math.pow(.0001, Math.min(1, (now - eased) / 1e3)); eased = now;
+  for (const q of L) { const p = q.p, k = still || !p.off ? 1 : ease; p.off = [lerp(p.off ? p.off[0] : 0, q.x - q.tx, k), lerp(p.off ? p.off[1] : 0, q.y - q.ty, k)]; q.x = q.tx + p.off[0]; q.y = q.ty + p.off[1]; p.at = [q.x, q.y] }
+}
+// One line per name beside the arrows, on the first side with room; it stays on that side while there is room, so it doesn't jump around
+function label(key, dots, rows, gap = 15, side = -1, dry = false) {
+  const h = 16, H = rows.length * h, w = Math.max(...rows.map(r => { cx.font = `${r.w || 600} ${r.s || 12.5}px ${font}`; return cx.measureText(r.t).width })), X = dots.map(d => d.x), Y = dots.map(d => d.y), x0 = Math.min(...X), x1 = Math.max(...X), y0 = Math.min(...Y), y1 = Math.max(...Y), my = (y0 + y1) / 2, mx = (x0 + x1) / 2;
+  const l = cw > 1000 && st.panel ? 300 : 4, R = cw - (cw > 760 && st.sel ? 376 : 4), opts = [], many = dots.length > 1;
+  [0, 24, 56, 96].forEach((e, n) => { const g = gap + e; for (const s of many ? [0, 1] : [0, 1, 2, 3]) for (const v of many ? [0, -.45, .45] : [0]) opts.push({ s, n, k: s + '/' + n + '/' + v, cost: n * 10 + (v ? 6 : 0) + (side >= 0 && s !== side ? 34 : 0), x: s === 0 ? x1 + g : s === 1 ? x0 - g - w : mx - w / 2, y: s === 2 ? y1 + g : s === 3 ? y0 - g - H : my - H / 2 + v * H }) });
+  const bad = o => { let a = 0; if (o.x < l || o.x + w > R || o.y < 4 || o.y + H > ch - 4) a += 4e3; for (const b of boxes) { const i = Math.min(o.x + w + 3, b[0] + b[2]) - Math.max(o.x - 3, b[0]), j = Math.min(o.y + H, b[1] + b[3]) - Math.max(o.y, b[1]); if (i > 0 && j > 0) a += i * j } return a };
+  opts.sort((a, b) => a.cost - b.cost); let o = opts.find(q => !bad(q)); if (!o) { let least = 1e9; for (const q of opts) { const a = bad(q) + q.cost * 4; if (a < least) { least = a; o = q } } } else { const had = opts.find(q => q.k === sides.get(key)); if (had && had !== o && had.cost <= o.cost + 6 && !bad(had)) o = had }
+  if (dry) return o.s === side && !bad(o);
+  sides.set(key, o.k); const { x, y } = o, i = o.s, left = i === 1;
+  if (many || o.n) rows.forEach((r, n) => { const d = r.d || dots[0], a = left ? x + w + 4 : i === 0 ? x - 4 : x + w / 2, b = i < 2 ? y + n * h + 8 : i === 2 ? y : y + H, L = Math.hypot(a - d.x, b - d.y); if (L < 24 || r.many || (n && !r.d)) return; for (const [c, t] of [[C.halo, 2.6], [r.c || C.text, 1]]) { cx.strokeStyle = c; cx.lineWidth = t; cx.beginPath(); cx.moveTo(a, b); cx.lineTo(d.x + (a - d.x) / L * 11, d.y + (b - d.y) / L * 11); cx.stroke() } });
+  rows.forEach((r, n) => { cx.font = `${r.w || 600} ${r.s || 12.5}px ${font}`; const W2 = cx.measureText(r.t).width, X2 = left ? x + w - W2 : i === 0 ? x : x + (w - W2) / 2; text(r.t, X2, y + n * h + 12, { force: 1, w: r.w, s: r.s || 12.5, c: r.c }); hits.push({ u: r.u, many: r.many, x: X2, y: y + n * h + 1, w: W2, h: h - 2 }) });
+  boxes.push([x - 3, y, w + 6, H]);
+}
+function people(sel) {
+  const icons = hits.map(h => ({ x: h.x + h.w / 2, y: h.y + h.h / 2, r: h.w / 2 + 10 }));   // vehicles and objectives, drawn before
+  const L = []; for (const p of P) { p.at = null; if (p.veh && st.lay.vehicles) continue; const q = cam.pr(p.x, p.y, 1); if (q && q[0] > -30 && q[0] < cw + 30 && q[1] > -30 && q[1] < ch + 30) L.push({ p, x: q[0], y: q[1], tx: q[0], ty: q[1] }) } spread(L, icons);
+  for (const q of L) if (Math.hypot(q.x - q.tx, q.y - q.ty) > 7) { cx.strokeStyle = tint(q.p); cx.globalAlpha = .65; cx.lineWidth = 1; cx.beginPath(); cx.moveTo(q.x, q.y); cx.lineTo(q.tx, q.ty); cx.stroke(); cx.globalAlpha = 1 }
+  for (const q of L.sort((a, b) => (a.p === sel) - (b.p === sel))) { man(q.p, q.x, q.y, sel === q.p); hits.push({ u: q.p, x: q.x - 9, y: q.y - 9, w: 18, h: 18 }); boxes.push([q.x - 9, q.y - 9, 18, 18]) } if (!st.lay.names) return;
+  const left = new Set(L); for (const q of L) { if (!left.delete(q)) continue; const G = [q]; for (const a of G) for (const b of left) if (Math.hypot(a.x - b.x, a.y - b.y) < 34) { left.delete(b); G.push(b) }
+    // half the names left of the group, half right, so the lines stay short and don't cross
+    const col = (key, H, side, dry) => { H.sort((a, b) => (b.p === sel) - (a.p === sel)); const show = H.length > ROWS ? H.slice(0, ROWS - 1) : H, rest = H.length - show.length, rows = [...show].sort((a, b) => a.y - b.y).map(z => ({ t: z.p.name, u: z.p, d: z, c: tint(z.p) === C.f ? C.text : tint(z.p) })); if (rest) rows.push({ t: `+${rest} more`, many: G.map(z => z.p), w: 500 }); return label(key, H, rows, 15, side, dry) };
+    const key = G.map(z => z.p.id).sort()[0]; if (G.length === 1) { who.push([1, () => col(key, G)]); continue }
+    const X = [...G].sort((a, b) => a.x - b.x), A = X.slice(0, X.length >> 1), B = X.slice(X.length >> 1);   // no room on one side: all in one column
+    who.push([G.length, () => { if (col(key + 'l', A, 1, true) && col(key + 'r', B, 0, true)) { col(key + 'l', A, 1); col(key + 'r', B, 0) } else col(key, G) }]);
+  }
 }
 function overlay(now) {
-  const g = cx; g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, cw, ch); boxes = []; hits = []; later = []; names = []; const sel = st.sel && find(st.sel);
+  const g = cx; g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, cw, ch); boxes = []; hits = []; later = []; names = []; big = []; who = []; const sel = st.sel && find(st.sel);
   if (st.lay.trails && st.lay.players) for (const p of P) { if (p.veh && crew(p.veh)[0] !== p) continue; const on = sel === p || (sel && sel === p.veh), T = p.trail, up = p.veh && p.veh.kind === 'heli' ? 95 * E : 1; let a = null; g.lineCap = 'round'; g.strokeStyle = on ? C.accent : C.f; for (let i = 0; i < T.length; i++) { const b = cam.pr(T[i].x, T[i].y, up); if (a && b) { const f = i / T.length; g.globalAlpha = f * f * (on ? .95 : .7); g.lineWidth = 1 + f * (on ? 3 : 1.8); g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke() } a = b } } g.globalAlpha = 1;
   if (st.lay.objectives) [...O].sort((a, b) => (a.id === st.sel) - (b.id === st.sel) || (a.own === 'c') - (b.own === 'c')).forEach(o => objective(o, now));
   if (st.lay.vehicles) [...V].sort((a, b) => a.y - b.y).forEach(v => vehicle(v, now));
-  if (st.lay.players) { const gr = []; for (const p of P) { if (p.veh && st.lay.vehicles) continue; const q = cam.pr(p.x, p.y, 1); if (!q) continue; const [x, y] = q, m = sel !== p && gr.find(z => !z.solo && Math.hypot(z.x - x, z.y - y) < 19); if (m) m.m.push(p); else gr.push({ x, y, m: [p], solo: sel === p }) }
-    for (const q of gr) if (q.m.length === 1) { const p = q.m[0]; man(p, q.x, q.y, sel === p); hits.push({ u: p, x: q.x - 13, y: q.y - 13, w: 26, h: 26 }); boxes.push([q.x - 9, q.y - 9, 18, 18]); if (st.lay.names) later.push(() => text(p.name, q.x + 15, q.y + 4, { force: q.solo, s: 12.5 })) }
-      else { const w = 24; g.beginPath(); g.arc(q.x, q.y, 12, 0, 7); g.fillStyle = C.body; g.fill(); g.lineWidth = 2.5; g.strokeStyle = C.f; g.stroke(); g.fillStyle = C.paper ? C.f : C.text; g.font = `700 12.5px ${font}`; g.textAlign = 'center'; g.fillText(q.m.length, q.x, q.y + 4.4); g.textAlign = 'left'; hits.push({ many: q.m, x: q.x - 14, y: q.y - 14, w: 28, h: 28 }); boxes.push([q.x - w / 2, q.y - 12, w, 24]) } }
-  names.forEach(f => f()); later.forEach(f => f());
-  const sp = sel && cam.pr(sel.x, sel.y, sel.kind === 'heli' && sel.sp ? 95 * E : 0); if (sp) { const r = 23 + (still ? 0 : Math.sin(now / 260) * 1.5); g.strokeStyle = C.accent; g.lineWidth = 2.5; for (let i = 0; i < 4; i++) { g.beginPath(); g.arc(sp[0], sp[1], r, i * Math.PI / 2 + .35, (i + 1) * Math.PI / 2 - .35); g.stroke() } }
+  if (st.lay.players) people(sel);
+  big.forEach(f => f()); who.sort((a, b) => b[0] - a[0]).forEach(f => f[1]()); names.forEach(f => f()); later.forEach(f => f());
+  const sp = sel && sel.t === 'p' && sel.at || sel && cam.pr(sel.x, sel.y, sel.kind === 'heli' && sel.sp ? 95 * E : 0); if (sp) { const r = 23 + (still ? 0 : Math.sin(now / 260) * 1.5); g.strokeStyle = C.accent; g.lineWidth = 2.5; for (let i = 0; i < 4; i++) { g.beginPath(); g.arc(sp[0], sp[1], r, i * Math.PI / 2 + .35, (i + 1) * Math.PI / 2 - .35); g.stroke() } }
   if (st.ruler) { const a = st.ruler.a, b = st.ruler.b || st.mouse || a, n = 60; let z = null; g.lineCap = 'round'; for (const [c, w] of [[C.halo, 6], [C.accent, 2.6]]) { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); for (let i = 0; i <= n; i++) { z = cam.pr(lerp(a.x, b.x, i / n), lerp(a.y, b.y, i / n), 3) || z; if (z) i ? g.lineTo(z[0], z[1]) : g.moveTo(z[0], z[1]) } g.stroke() } if (z) { const d = dist(a, b), br = (Math.atan2(b.x - a.x, a.y - b.y) * 180 / Math.PI + 360) % 360, up = Math.round(hAt(b.x, b.y) - hAt(a.x, a.y)); text(`${d < 1000 ? Math.round(d) + ' m' : (d / 1000).toFixed(2) + ' km'}   ${Math.round(br)}°   ${up >= 0 ? '+' : ''}${up} m`, z[0], z[1] - 16, { force: 1, s: 14, mid: 1 }) } }
 }
 const low = () => cw < 760 && st.sel;
