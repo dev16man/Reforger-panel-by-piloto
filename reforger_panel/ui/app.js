@@ -103,7 +103,7 @@ async function call(name,...a){const r=await api(name,...a);if(!r.ok){if(r.needs
 const S={view:'overview',me:null,a2s:{},peak:0,live:[],hist:{},range:'24',qp:null,qpAt:0,phase:null,
  players:[],playersAt:0,sel:new Set(),pq:'',pF:'all',pTab:'online',bans:null,sessions:[],
  lines:[],conF:'all',conQ:'',follow:true,miniFollow:true,paused:false,cmdHist:[],hi:0,sugI:0,consoleFile:'',
- mods:null,saved:null,info:{},scenario:'',savedScenario:'',presets:[],added:{},favs:{ok:false,me:'',people:[]},fv:{who:'',list:''},modTab:'installed',mq:'',mf:{st:'all',dep:'',needs:'',by:'',deep:false,sort:'order',rev:false},wq:'',ws:null,wsSort:'popularity',
+ mods:null,saved:null,info:{},scenario:'',savedScenario:'',presets:[],added:{},favs:{ok:false,me:'',people:[]},fv:{who:'',list:''},modTab:'installed',sbSort:'cost',sbRev:false,mq:'',mf:{st:'all',dep:'',needs:'',by:'',deep:false,sort:'order',rev:false},wq:'',ws:null,wsSort:'popularity',
  cfg:null,cfgVals:null,cfgMode:'form',json:null,
  fsPath:'',fsRows:null,fsOpen:null,fsText:'',
  team:null,tTab:'members',audit:null,aF:'all',aq:'',
@@ -989,10 +989,13 @@ function sbTestCard(){const t=S.sb.test||{},last=(S.sb.tests||{}).last,r=t.resul
 function sbCrashNote(){const c=S.crash;if(!c||!c.kind)return '';const nm=id=>{const m=S.mods.find(x=>x.modId===id);return esc(m?m.name:minfo(id).name||id)};
  const t={limit:'The server\'s last start crashed while loading scripts. That is what going over the script limit looks like.',statics:'The server\'s last start failed at the game\'s second script limit (too many starting values). This page can\'t count that one; newly added mods are the first to suspect.',compile:'The server\'s last start failed on a script error in a mod: '+esc(c.line||'')}[c.kind];
  return `<div class="issue bad">${ic('alert',18)}<span><b>${t}</b>${(c.new||[]).length?`<br>New since the last start that worked: ${c.new.map(nm).join(', ')}.`:''}</span></div>`}
+const SB_SORT=[['cost','Cost',['Most first','Least first']],['frees','Frees most',['Most first','Least first']],['name','Name',['A to Z','Z to A']],['added','Date added',['Newest first','Oldest first']],['on','Turned on',['On first','Off first']]];
+function sbSorted(rows){const k=S.sbSort,cost=(x,y)=>(y.c??1e9)-(x.c??1e9),f={cost,frees:(x,y)=>y.all-x.all,name:()=>0,added:(x,y)=>addedAt(y.m.modId).localeCompare(addedAt(x.m.modId)),on:(x,y)=>y.m.on-x.m.on||cost(x,y)}[k];
+ rows.sort((x,y)=>f(x,y)||x.m.name.localeCompare(y.m.name));return S.sbRev?rows.reverse():rows}
 function mBudget(){if(!S.sb||!S.sb.limit)return `<div class="loading">${ic('restart',16,'spin')}Adding up the mods…</div>`;
  const b=S.sb.busy||{},L=S.sb.limit,t=sbTotal(S.mods),wait=b.running,v=sbVerdict(t),pc=t.used/L*100,scale=Math.max(100,pc*1.04),free=L-t.used,ov=S.sb.overlap;
  const rows=S.mods.map(m=>({m,c:sbCost(m.modId),r:S.sb.rows[m.modId]})),max=Math.max(1,...rows.map(x=>x.c||0));
- rows.sort((x,y)=>(y.c??1e9)-(x.c??1e9)||x.m.name.localeCompare(y.m.name));const show=rows.filter(x=>x.c!==0),none=rows.length-show.length,ch={};S.saved.forEach(m=>ch[m.modId]=m.on);
+ rows.forEach(x=>{x.us=x.m.on?sbUsers(x.m.modId):[];x.all=x.c==null?1e9:x.c+x.us.reduce((a,u)=>a+(sbCost(u.modId)||0),0)});sbSorted(rows);const dl=SB_SORT.find(x=>x[0]===S.sbSort)[2][S.sbRev?1:0];const show=rows.filter(x=>x.c!==0),none=rows.length-show.length,ch={};S.saved.forEach(m=>ch[m.modId]=m.on);
  const SRC={measured:['Measured','This exact version was measured by other server owners'],near:['Older measurement','Another version of this mod was measured'],count:['Estimate','Counted from the mod\'s scripts. Usually within 20%, sometimes a third off'],none:['Unknown','Not on the server or on your PC yet, so it can\'t be counted']};
  return `${sbCrashNote()}${S.sb.error?`<div class="issue bad">${ic('alert',18)}<span>${esc(S.sb.error)}</span></div>`:''}${b.error?`<div class="issue warn">${ic('info',18)}<span>${esc(b.error)}</span></div>`:''}
  <section class="card sbc ${wait?'':v.k}"><div class="row between g8 wrap"><div><h2>${wait?'Counting the mods\' scripts…':v.h}</h2><div class="mut sm">${wait?`${b.done} of ${b.total} mods. Only new or updated mods are counted, and the result is shared with the team.`:v.s}</div></div>
@@ -1000,8 +1003,8 @@ function mBudget(){if(!S.sb||!S.sb.limit)return `<div class="loading">${ic('rest
   ${wait?`<div class="sbp"><i style="width:${b.done/Math.max(1,b.total)*100}%"></i></div>`:`<div class="sbg" role="img" aria-label="${Math.round(pc)} percent of the script limit used"><i style="width:${Math.min(100,pc/scale*100)}%"></i>${t.changed===0?'':`<em style="left:${Math.max(0,(t.used-t.pm)/L*100/scale*100)}%;right:${Math.max(0,100-(t.used+t.pm)/L*100/scale*100)}%"></em>`}<u style="left:${100/scale*100}%"></u></div>
   <div class="row between g8 sm mut"><span>${free>=0?`${sbN(free)} units free`:`${sbN(-free)} units over`}${t.changed===0?'':`, give or take ${sbN(t.pm)}`}</span><span>${t.changed?`${t.changed} change${t.changed>1?'s':''} since the last exact test`:t.unk?`${t.unk} mod${t.unk>1?'s':''} not counted`:''}</span></div>`}
   ${sbTestCard()}</section>
- <div class="row between g8 wrap"><div class="mut sm">All scripts of the game and the mods share one limit. Over it, the server crashes at startup. Turning mods on or off here only changes your draft.</div><button class="btn sm" data-a="sbFresh" ${wait?'disabled':''}>${ic('restart',14)}Count again</button></div>
- <div class="card flush">${show.map(({m,c,r})=>{const us=m.on?sbUsers(m.modId):[],all=(c||0)+us.reduce((a,x)=>a+(sbCost(x.modId)||0),0),s=SRC[r?r.src:'none'];
+ <div class="row between g8 wrap"><div class="mut sm">All scripts of the game and the mods share one limit. Over it, the server crashes at startup. Turning mods on or off here only changes your draft.</div><span class="mfg"><label class="mfl"><span>Sort</span><select class="in" data-ch="sbSort" aria-label="Sort by">${SB_SORT.map(([k,l])=>`<option value="${k}" ${S.sbSort===k?'selected':''}>${l}</option>`).join('')}</select></label><button class="btn sm ico sdir" data-a="sbDir" title="${dl} (click to reverse)" aria-label="Sort direction: ${dl}. Click to reverse">${ic(S.sbRev?'sortup':'sortdown',16)}</button><button class="btn sm" data-a="sbFresh" ${wait?'disabled':''}>${ic('restart',14)}Count again</button></span></div>
+ <div class="card flush">${show.map(({m,c,r,us,all})=>{const s=SRC[r?r.src:'none'];
   return `<div class="mrow sbr ${m.on?'':'off'}"><button class="sw" role="switch" aria-checked="${m.on}" aria-label="${esc(m.name)} on" data-a="modTog" data-v="${m.modId}"></button>${thumb({...minfo(m.modId),modId:m.modId})}
   <div class="mcell"><button class="mname" data-a="openMod" data-v="${m.modId}"><b>${esc(m.name)}${ch[m.modId]!==m.on?'<span class="chg" title="Changed, not applied yet"></span>':''}</b></button><div class="sbb"><i style="width:${(c||0)/max*100}%"></i></div>
   <div class="dim sm">${c==null?(r||!wait?s[1]:'Not counted yet'):us.length?`Turning it off frees about ${sbN(all*ov)}, because ${us.slice(0,2).map(x=>esc(x.name)).join(' and ')}${us.length>2?` and ${us.length-2} more`:''} need${us.length===1?'s':''} it and must go too`:m.on?`Turning it off frees about ${sbN(c*ov)}`:`Turning it on adds about ${sbN(c*ov)}`}</div></div>
@@ -1182,7 +1185,7 @@ const A2={
  favAdd:t=>{const m=favView().mods.find(x=>x.id===t.dataset.v);addMany([m])},favAddAll:()=>addMany(favView().mods),
  wsPage:t=>wsGo(+t.dataset.v),
  updLater:()=>{try{localStorage.setItem('rp.updLater',S.upd.latest)}catch(e){}updBanner();toast('OK. The Update button stays in the top bar.',{k:'info'})},
- goBudget:()=>{S.modTab='budget';go('mods');loadBudget()},sbTest:()=>sbRun(false),sbQuick:()=>sbRun(true),sbStop:async()=>{await call('script_test_stop');loadBudget()},sbFresh:()=>loadBudget(true),
+ sbDir:()=>{S.sbRev=!S.sbRev;document.activeElement?.blur?.();refreshMods();$('.sdir')?.focus()},goBudget:()=>{S.modTab='budget';go('mods');loadBudget()},sbTest:()=>sbRun(false),sbQuick:()=>sbRun(true),sbStop:async()=>{await call('script_test_stop');loadBudget()},sbFresh:()=>loadBudget(true),
  modTog:t=>{const m=S.mods.find(x=>x.modId===t.dataset.v);setMod(m.modId,{on:!m.on})},
  modOn:t=>setMod(t.dataset.v,{on:true}),addDep:t=>{const[id,name]=t.dataset.v.split('|');addMod(id,name)},
  modUpd:t=>setMod(t.dataset.v,{version:minfo(t.dataset.v).version}),
@@ -1328,7 +1331,8 @@ document.addEventListener('change',e=>{const t=e.target,k=t.dataset.ch;if(!k)ret
  if(k==='sel'){const id=t.dataset.v;t.checked?S.sel.add(id):S.sel.delete(id);t.closest('tr').classList.toggle('sel',t.checked);$('#bulk').innerHTML=bulk()}
  else if(k==='selAll'){S.players.forEach(p=>t.checked?S.sel.add(p.id):S.sel.delete(p.id));$('#pbody').innerHTML=pRows();$('#bulk').innerHTML=bulk()}
  else if(k==='bcust'){custBan()}
-else if(k==='mfNeeds'||k==='mfBy'||k==='mfSort'||k==='mfDeep'){S.mf[{mfNeeds:'needs',mfBy:'by',mfSort:'sort',mfDeep:'deep'}[k]]=k==='mfDeep'?t.checked:t.value;t.blur();refreshMods();const n=$(`[data-ch=${k}]`);n&&n.focus()}
+ else if(k==='sbSort'){S.sbSort=t.value;S.sbRev=false;t.blur();refreshMods();$('[data-ch=sbSort]')?.focus()}
+ else if(k==='mfNeeds'||k==='mfBy'||k==='mfSort'||k==='mfDeep'){S.mf[{mfNeeds:'needs',mfBy:'by',mfSort:'sort',mfDeep:'deep'}[k]]=k==='mfDeep'?t.checked:t.value;t.blur();refreshMods();const n=$(`[data-ch=${k}]`);n&&n.focus()}
  else if(k==='modVer'){setMod(t.dataset.v,{version:t.value});if($('.mxl')){const sc=$('.mxl .mxb').scrollTop;modal(fullH(t.dataset.v),'mxl');$('.mxl .mxb').scrollTop=sc}else openMod(t.dataset.v)}
  else if(k==='plat'){S.cfgVals[CF2.platforms]=$$('[data-ch=plat]').filter(c=>c.checked).map(c=>c.value);cfgMark()}
  else if(k==='cfs'){S.cfgVals[CF2[t.dataset.k]]=t.value;cfgMark()}
