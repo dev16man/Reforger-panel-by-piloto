@@ -110,11 +110,11 @@ if (window.DEMO_API && /[?&](budget|crash|over)\b/.test(location.search)) {
   const L = [['Outbreak Zombies', 714], ['Weapon Pack Core', 378, 'measured'], ['Creature AI', 366], ['Quartermaster', 263, 'measured'], ['Crashed Saucers', 259, 'count', 2], ['Invasion Waves', 230, 'count', 2], ['Rope Tools', 229],
     ['Vehicle Limiter', 169], ['Trusted Roles', 169, 'near'], ['Cockpit Displays', 117, 'near'], ['Squad Screen', 116, 'measured'], ['Horror Sounds', 102], ['Island Outbreak', 101, 'count', 0], ['Infection', 94, 'count', 0], ['Lanterns', 41], ['Better Compass', 12], ['New Helicopter', null, 'none'], ['Camo Pack', 0], ['Desert Skins', 0], ['Winter Trees', 0]];
   const id = i => '5C' + String(i).padStart(14, '0'), rest = 1500 + (q('over') ? 900 : 0), info = {}, t0 = Date.now();
-  L.push(['Core Systems', rest]);
+  for (let k = 0, left = rest; left > 0; k++) { const c = Math.min(left, Math.round(95 * .93 ** k) + 4); L.push([`Demo Mod ${k + 1}`, c]); left -= c; }
   const mods = L.map(([name], i) => (info[id(i)] = { id: id(i), name, author: 'someone', version: '1.0.' + i, size: 4e7 * (i + 1), thumb: '', tags: [], scenarios: [], deps: L[i][3] == null ? [] : [{ id: id(L[i][3]), name: L[L[i][3]][0] }] }, { modId: id(i), name, on: i !== 7 }));
   let test = { running: false }, tests = {};
   A.mods_state = () => wait({ ok: true, mods: mods.map(m => ({ ...m })), info, scenario: '{ABC}Missions/Conflict.conf', presets: [], added: {} });
-  A.script_budget = list => { const done = Math.min(L.length, Math.floor((Date.now() - t0) / 250)), rows = {};
+  A.script_budget = list => { const done = Math.min(L.length, Math.floor((Date.now() - t0) / 60)), rows = {};
     list.forEach(m => { const i = +m.id.slice(2); if (i < done) rows[m.id] = { for: m.version, cost: L[i][1], src: L[i][2] || 'count', ver: m.version }; });
     return wait({ ok: true, rows, busy: { running: done < L.length, done, total: L.length, error: '' }, limit: 4557, overlap: .93, tool: !q('notool'), test: { ...test }, tests }); };
   A.script_test = (list, expect, margin, quick) => { let n = 0; test = { running: true, step: 1, steps: quick ? 1 : 8, text: 'Checking whether this list starts' };
