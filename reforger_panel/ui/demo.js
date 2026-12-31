@@ -17,7 +17,7 @@ if (/[?&]demo\b/.test(location.search)) {
   window.__favs = [{ user: 'DonPiloto', favs: [fm('59727DAE364DEADB', 'WCS Weapons', 3)], lists: [{ id: 'a1', name: 'Weapons to try', at: '', mods: [fm('5AAAAAAAAAAAAAA1', 'Night Vision Overhaul', 2), fm('5AAAAAAAAAAAAAA2', 'Suppressor Pack', 1)] }] },
     { user: 'Kestrel', favs: [fm('591AF5BDA9F7CE8B', 'Conflict Extended', 9), fm('5AAAAAAAAAAAAAA3', 'Better Trucks', 4)], lists: [{ id: 'k1', name: 'Winter event', at: '', mods: [fm('5AAAAAAAAAAAAAA4', 'Snow Everon', 5)] }] }];
   window.DEMO_API = {
-    get_test_tool: () => ok({}), script_crash: () => ok({ kind: '' }), script_budget: () => ok({ rows: {}, busy: { running: false }, limit: 4557, overlap: .93, tool: true, test: {}, tests: {} }), script_test: () => ok({}), script_test_stop: () => ok({}),
+    get_test_tool: () => ok({}), script_crash: () => ok({ kind: '' }), script_budget: () => ok({ rows: {}, busy: { running: false }, limit: 4557, overlap: .93, tool: true, test: {}, tests: {} }), script_test: () => ok({}), script_test_stop: () => ok({}), script_need: () => ok({ mods: [], size: 0, extra: 0 }), script_get: () => ok({}), script_clear: () => ok({}),
     connect: () => ok({ user: 'DonPiloto', role: 'modder', is_owner: true, can_control: true, version: '0.3.0' }),
     show_qpanel: () => ok(), hide_qpanel: () => ok(), logout: () => ok({ message: 'logged out' }),
     dashboard: () => { const n = 8 + Math.round(Math.random() * 2); return ok({ a2s: { name: 'Demo Reforger Server', map: 'Everon', players: n, max_players: 64, version: '1.6.0.89' }, peak: 14, sftp: demoSftp() }); },
@@ -115,12 +115,17 @@ if (window.DEMO_API && /[?&](budget|crash|over)\b/.test(location.search)) {
   let test = { running: false }, tests = {};
   A.mods_state = () => wait({ ok: true, mods: mods.map(m => ({ ...m })), info, scenario: '{ABC}Missions/Conflict.conf', presets: [], added: {} });
   A.script_budget = list => { const done = Math.min(L.length, Math.floor((Date.now() - t0) / 60)), rows = {};
-    list.forEach(m => { const i = +m.id.slice(2); if (i < done) rows[m.id] = { for: m.version, cost: L[i][1], src: L[i][2] || 'count', ver: m.version }; });
-    return wait({ ok: true, rows, busy: { running: done < L.length, done, total: L.length, error: '' }, limit: 4557, overlap: .93, tool: !q('notool'), test: { ...test }, tests }); };
-  A.script_test = (list, expect, margin, quick) => { let n = 0; test = { running: true, step: 1, steps: quick ? 1 : 8, text: 'Checking whether this list starts' };
-    const used = list.reduce((a, m) => a + (L[+m.id.slice(2)][1] || 0), 0) * .93 - 60, iv = setInterval(() => { if (!test.running) return clearInterval(iv); if (++n < (quick ? 2 : 8)) { test.step = quick ? 1 : n + 1; test.text = 'Measuring the room left'; return; }
-      clearInterval(iv); const starts = used < 4557, r = { at: new Date().toISOString(), by: 'DonPiloto', starts, why: starts ? '' : 'limit', room: starts && !quick ? Math.round(4557 - used) : null, exact: true, mods: list.map(m => ({ id: m.id, version: m.version, cost: L[+m.id.slice(2)][1] || 0 })) };
-      if (!quick || !starts) tests = { ...tests, last: r, ...(r.room != null ? { fit: r } : {}) }; test = { running: false, result: { ...r, quick, missing: [], other: [] } }; }, 900); return wait({ ok: true }); };
+    list.forEach(m => { const i = +m.id.slice(2); if (!L[+m.id.slice(2)]) rows[m.id] = got.has(m.id) ? { for: m.version, cost: 28, src: 'measured', ver: m.version } : { cost: null, src: 'none' }; else if (i < done) rows[m.id] = { for: m.version, cost: L[i][1], src: L[i][2] || 'count', ver: m.version }; });
+    return wait({ ok: true, rows, busy: { running: done < L.length, done, total: L.length, error: '' }, limit: 4557, overlap: .93, tool: !q('notool'), test: { ...test }, tests, kept: q('kept') ? 412e6 : 0 }); };
+  A.script_test = (list, expect, margin, quick, get, share) => { let n = 0; test = { running: true, step: 1, steps: quick ? 1 : 8, text: 'Checking whether this list starts' };
+    const cst = m => L[+m.id.slice(2)] ? L[+m.id.slice(2)][1] || 0 : 28, used = list.reduce((a, m) => a + cst(m), 0) * .93 - 60, iv = setInterval(() => { if (!test.running) return clearInterval(iv); if (++n < (quick ? 2 : 8)) { test.step = quick ? 1 : n + 1; test.text = 'Measuring the room left'; return; }
+      clearInterval(iv); const starts = used < 4557, r = { at: new Date().toISOString(), by: 'DonPiloto', starts, why: starts ? '' : 'limit', room: starts && !quick ? Math.round(4557 - used) : null, exact: true, mods: list.map(m => ({ id: m.id, version: m.version, cost: cst(m) })) };
+      if (!quick || !starts) tests = { ...tests, last: r, ...(r.room != null ? { fit: r } : {}) }; test = { running: false, result: { ...r, quick, tried: share === false, missing: [], other: [] } }; }, 900); return wait({ ok: true }); };
+  const got = new Set(), down = (size, then) => { let d = 0; test = { running: true, step: 0, steps: 1, text: 'Contacting the Workshop', get: { done: 0, size } }; const iv = setInterval(() => { if (!test.running) return clearInterval(iv); d += size / 8; test = { ...test, text: 'Downloading New Helicopter', get: { done: Math.min(d, size), size } }; if (d >= size) { clearInterval(iv); then(); } }, 500); };
+  A.script_need = list => { const m = list.filter(x => (!L[+x.id.slice(2)] || L[+x.id.slice(2)][2] === 'none') && !got.has(x.id)); return wait({ ok: true, mods: m, size: m.length * 684e5, extra: 0 }); };
+  A.script_get = list => { down(684e5, () => { list.forEach(m => { const i = +m.id.slice(2); got.add(m.id); if (L[+m.id.slice(2)] && L[i][1] == null) { L[i][1] = 37; L[i][2] = 'count'; } }); test = { running: false, result: { got: list.map(m => m.id) } }; }); return wait({ ok: true }); };
+  { const run = A.script_test; A.script_test = (list, e, m, quick, get, share) => { if (!get) return run(list, e, m, quick, 0, share); down(684e5, () => { list.forEach(x => { const i = +x.id.slice(2); got.add(x.id); if (L[+x.id.slice(2)] && L[i][1] == null) { L[i][1] = 37; L[i][2] = 'count'; } }); run(list, e, m, quick, 0, share); }); return wait({ ok: true }); }; }
+  A.script_clear = () => wait({ ok: true });
   A.script_test_stop = () => { test = { running: false, stopped: true }; return wait({ ok: true }); };
   if (q('crash')) A.script_crash = () => wait({ ok: true, kind: 'limit', line: '', log: 'logs_2026-12-30_17-53-28', new: [id(16), id(4)] });
 }

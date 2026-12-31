@@ -7,7 +7,7 @@ import traceback
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
-from . import scriptcost, settings
+from . import scriptcost, scripttest, settings, workshop
 from .scripttest import ScriptTest, find_server
 
 MEASURED_URL = "https://raw.githubusercontent.com/ravens-arma/ravens-data/main/data/index.json"   # public domain
@@ -58,6 +58,7 @@ class Budget:
         self._busy = {"running": False, "done": 0, "total": 0}
         self._lock = threading.Lock()
         self._tests = (0.0, {})
+        self._size = (0.0, 0)
         self.test = ScriptTest()
 
     def state(self, mods: list[dict], fresh=False) -> dict:
@@ -71,11 +72,11 @@ class Budget:
                 threading.Thread(target=self._count, args=(todo,), daemon=True).start()
             return {"rows": {m["id"]: self._rows[m["id"]] for m in mods if m["id"] in self._rows},
                     "busy": dict(self._busy), "limit": scriptcost.FREE, "overlap": scriptcost.OVERLAP,
-                    "tool": find_server() is not None, "test": dict(self.test.state)}
+                    "tool": find_server() is not None, "test": dict(self.test.state), "kept": self._kept()}
 
     def _count(self, mods):
         try:
-            known, here, kept = measured(), scriptcost.local_mods(), self._counted()
+            known, here, kept = measured(), scriptcost.local_mods({m["id"]: m["version"] for m in mods}), self._counted()
             before = dict(kept)
             ask = [m["id"] for m in mods if m["version"] not in (known.get(m["id"]) or {})
                    and f"{m['id']} {m['version']}" not in kept]
@@ -159,14 +160,60 @@ class Budget:
                 self._tests = (time.time(), self._tests[1])
         return self._tests[1]
 
-    def run_test(self, mods, expect, margin, quick):
+    def _kept(self) -> int:
+        """Bytes of the mods downloaded for testing; adding them up takes a moment, so only now and then."""
+        if time.time() - self._size[0] > 60 and not self.test.state.get("running"):
+            self._size = (time.time(), scripttest.store_size())
+        return self._size[1]
+
+    def clear(self):
+        if self.test.state.get("running"):
+            raise RuntimeError("Wait until the test is done.")
+        scripttest.clear_store()
+        self._size = (0.0, 0)
+
+    def need(self, mods) -> dict:
+        """What would have to be downloaded to test this list, with the mods those need."""
+        have = scriptcost.local_mods()
+        get = scripttest.needed(mods)
+        info = workshop.many([m["id"] for m in get]) if get else {}
+        size, seen = 0, {m["id"] for m in get}
+        for m in get:
+            i = info.get(m["id"]) or {}
+            size += next((v["size"] for v in i.get("versions") or [] if v["version"] == m["version"] and v["size"]), 0) or i.get("size") or 0
+            for d in i.get("deps") or []:
+                if d["id"] not in seen and d["id"] not in have:
+                    seen.add(d["id"])
+                    size += d["size"]
+        return {"mods": get, "size": size, "extra": len(seen) - len(get)}
+
+    def download(self, mods):
+        """Only fetch these mods, so their scripts can be counted."""
+        n = self.need(mods)
+
+        def done(_):
+            self._size = (0.0, 0)
+            for m in mods:
+                self._rows.pop(m["id"], None)
+        if n["mods"]:
+            self.test.start(mods, 0, 0, True, done, n["mods"], n["size"], test=False)
+        else:
+            done(None)
+
+    def run_test(self, mods, expect, margin, quick, get=False, share=True):
+        n = self.need(mods) if get else {"mods": [], "size": 0}
+
         def done(r):
+            r["tried"] = not share
+            self._size = (0.0, 0)
+            for m in n["mods"]:
+                self._rows.pop(m["id"], None)          # can be counted now
             row = {"at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"), "by": self._files.user,
                    "starts": r["starts"], "why": r.get("why", ""), "line": r.get("line", ""), "room": r.get("room"),
                    "exact": not (r["missing"] or r["other"]),
                    "mods": [{**m, "cost": (self._rows.get(m["id"]) or {}).get("cost") or 0} for m in r["mods"]]}
-            if quick and r["starts"]:
-                return                                 # says nothing about the room, so nothing to share
+            if not share or (quick and r["starts"]):
+                return                                 # trying one mod out, or it says nothing about the room
             doc = {**self.tests(True), "last": row}
             if row["room"] is not None:
                 doc["fit"] = row
@@ -175,4 +222,4 @@ class Budget:
                 self._files.write_json(RESULT, doc)
             except Exception:  # noqa: BLE001 - this person still sees the result
                 traceback.print_exc()
-        self.test.start(mods, expect, margin, quick, done)
+        self.test.start(mods, expect, margin, quick, done, n["mods"], n["size"])

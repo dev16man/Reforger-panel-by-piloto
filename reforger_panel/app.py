@@ -39,7 +39,7 @@ def _err(msg, **data):
     return {"ok": False, "error": str(msg), **data}
 
 
-QUIET = {"script_budget", "script_crash", "live_map", "map_files", "keep_draft", "take_draft", "activity_qpanel", "win", "host_stats", "ui_prefs", "quick_status", "renew_lock", "console_tail", "locks", "dashboard", "players", "presence", "player_history",
+QUIET = {"script_budget", "script_need", "script_crash", "live_map", "map_files", "keep_draft", "take_draft", "activity_qpanel", "win", "host_stats", "ui_prefs", "quick_status", "renew_lock", "console_tail", "locks", "dashboard", "players", "presence", "player_history",
          "qpanel_status", "activity", "mods_state", "config_form", "saved_lists", "list_dir", "bans", "recent_sessions", "owner_overview"}
 
 
@@ -613,10 +613,27 @@ class Api:
         return _ok(**self._budget.state(clean, bool(fresh)), tests=self._budget.tests(bool(fresh)))
 
     @action
-    def script_test(self, mods, expect=0, margin=400, quick=False):
+    def script_test(self, mods, expect=0, margin=400, quick=False, get=False, share=True):
         """Start this list on this PC (never on the server) to see if it fits. The page then asks script_budget."""
         self._need_sftp()
-        self._budget.run_test(_budget_mods(mods), int(expect), int(margin), bool(quick))
+        self._budget.run_test(_budget_mods(mods), int(expect), int(margin), bool(quick), bool(get), bool(share))
+        return _ok()
+
+    @action
+    def script_need(self, mods):
+        """What testing this list would download to this PC first."""
+        return _ok(**self._budget.need(_budget_mods(mods)))
+
+    @action
+    def script_get(self, mods):
+        """Download mods to this PC only to count their scripts. The server and its mod list stay as they are."""
+        self._need_sftp()
+        self._budget.download(_budget_mods(mods))
+        return _ok()
+
+    @action
+    def script_clear(self):
+        self._budget.clear()
         return _ok()
 
     @action

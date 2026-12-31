@@ -11,6 +11,8 @@ import re
 import struct
 import zlib
 
+from . import settings
+
 _WORDS = frozenset("if while for foreach switch return new delete typename super this else case do break continue "
                    "thread sizeof out inout notnull ref const static private protected override class enum".split())
 _COMMENT = re.compile(r'"(?:\\.|[^"\\\n])*"|//[^\n]*|/\*.*?\*/', re.S)
@@ -155,17 +157,26 @@ def local_addons() -> pathlib.Path:
     return pathlib.Path(docs) / "My Games" / "ArmaReforger" / "addons"
 
 
-def local_mods() -> dict:
-    """{GUID: (folder, version)} of the mods the game has downloaded on this PC."""
+STORE = settings.LOCAL_DIR / "script-mods"      # mods Panelito downloaded only to count and test them
+DONE = ".panelito"                              # in a mod's folder there: the download finished
+
+
+def local_mods(want=None) -> dict:
+    """{GUID: (folder, version)} of the mods on this PC: the game's own copies and the ones downloaded for testing.
+    want: {GUID: version}, which copy to take when there are two."""
     out = {}
-    try:
-        folders = list(local_addons().iterdir())
-    except OSError:
-        return out
-    for d in folders:
-        m = re.search(r"_([0-9A-F]{16})$", d.name)
-        if m and any(d.glob("*.gproj")):
-            out[m.group(1)] = (d, version_of(_read(d / "ServerData.json")))
+    for base, ours in ((local_addons(), False), (STORE / "addons", True)):
+        try:
+            folders = list(base.iterdir())
+        except OSError:
+            continue
+        for d in folders:
+            m = re.search(r"_([0-9A-F]{16})$", d.name)
+            if not m or not any(d.glob("*.gproj")) or (ours and not (d / DONE).exists()):
+                continue
+            i, ver = m.group(1), version_of(_read(d / "ServerData.json"))
+            if i not in out or (want or {}).get(i) == ver:
+                out[i] = (d, ver)
     return out
 
 

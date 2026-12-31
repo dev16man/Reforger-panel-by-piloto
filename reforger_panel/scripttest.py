@@ -2,8 +2,11 @@
 
 Runs on this PC only. It starts the free "Arma Reforger Server" tool (Steam) with this PC's copies of the mods, plus a
 tiny extra mod with n new types in it, and stops it as soon as the scripts are loaded. Over the limit it crashes, so a
-few starts with different n find the exact room. Nothing here ever talks to the live server."""
+few starts with different n find the exact room. Mods this PC doesn't have are fetched from the Workshop first, by the
+same tool, into Panelito's own folder; the game's folder is only read. Nothing here ever talks to the live server."""
+import _winapi
 import ctypes
+import json
 import os
 import pathlib
 import re
@@ -21,11 +24,56 @@ WORK = settings.LOCAL_DIR / "script-test"
 MISSION = "{ECC61978EDCC2B5A}Missions/23_Campaign.conf"
 NEED_FREE = 1_500_000_000       # bytes of free memory before starting
 START_MAX = 90                  # seconds one start may take
+STALL = 120                     # seconds a download may stand still
+SPARE = 2_000_000_000           # bytes that stay free on the disk
 CLOSE = 16                      # stop when the room is known to within this many: the middle is at most 8 off
 
 
 class Stopped(Exception):
     pass
+
+
+def needed(mods: list[dict]) -> list[dict]:
+    """The mods of this list that this PC doesn't have in the right version."""
+    have = scriptcost.local_mods({m["id"]: m.get("version") for m in mods})
+    return [m for m in mods if m["id"] not in have or (m.get("version") and have[m["id"]][1] != m["version"])]
+
+
+def _size(folder) -> int:
+    total = 0
+    for p in folder.rglob("*"):
+        try:
+            total += p.stat().st_size if p.is_file() else 0
+        except OSError:
+            pass
+    return total
+
+
+def store_size() -> int:
+    return _size(scriptcost.STORE)
+
+
+def clear_store():
+    shutil.rmtree(scriptcost.STORE, ignore_errors=True)
+
+
+def _view(name: str, mods: dict) -> pathlib.Path:
+    """A folder of links to exactly these mod copies, so the test server can't pick another version."""
+    out = WORK / name
+    out.mkdir(parents=True, exist_ok=True)
+    for i, (folder, _) in mods.items():
+        if not (out / i).exists():
+            _winapi.CreateJunction(str(folder), str(out / i))
+    return out
+
+
+def _clean():
+    """Links first, one by one: only the link goes, never the mod it points to."""
+    for d in WORK.glob("view*/*"):
+        if os.path.isjunction(d):
+            os.unlink(d)
+    if not any(os.path.isjunction(d) for d in WORK.glob("view*/*")):
+        shutil.rmtree(WORK, ignore_errors=True)
 
 
 def find_server() -> pathlib.Path | None:
@@ -97,8 +145,9 @@ class ScriptTest:
         self._stop = threading.Event()
         self.state = {"running": False}
 
-    def start(self, mods: list[dict], expect: int, margin: int, quick=False, done=None):
-        """mods: [{id, name, version}] that would be on. expect: the estimated room, give or take margin."""
+    def start(self, mods: list[dict], expect: int, margin: int, quick=False, done=None, get=(), size=0, test=True):
+        """mods: [{id, name, version}] that would be on. expect: the estimated room, give or take margin.
+        get: the ones to download first, size bytes together. test=False: only download."""
         with self._lock:
             if self.state.get("running"):
                 raise RuntimeError("A test is already running.")
@@ -108,19 +157,30 @@ class ScriptTest:
                                    "Install it, then try again.")
             if free_memory() < NEED_FREE:
                 raise RuntimeError("Not enough free memory for a test server right now. Close Arma or other big programs first.")
+            if get:
+                scriptcost.STORE.mkdir(parents=True, exist_ok=True)
+                free = shutil.disk_usage(scriptcost.STORE).free
+                if free < size + SPARE:
+                    raise RuntimeError(f"Not enough disk space: these mods need about {size / 1e9:.1f} GB and only "
+                                       f"{free / 1e9:.1f} GB is free. Panelito always leaves 2 GB.")
             self._stop.clear()
-            self.state = {"running": True, "step": 0, "steps": 1 if quick else 7, "text": "Starting the test server"}
-        threading.Thread(target=self._run, args=(exe, mods, expect, margin, quick, done), daemon=True).start()
+            self.state = {"running": True, "step": 0, "steps": 1 if quick else 7, "text": "Starting the test server",
+                          **({"get": {"done": 0, "size": size}, "text": "Contacting the Workshop"} if get else {})}
+        threading.Thread(target=self._run, args=(exe, mods, expect, margin, quick, done, list(get), test), daemon=True).start()
 
     def stop(self):
         self._stop.set()
 
-    def _run(self, exe, mods, expect, margin, quick, done):
+    def _run(self, exe, mods, expect, margin, quick, done, get, test):
         try:
+            _clean()
             try:
-                r = self._measure(exe, mods, expect, margin, quick)
+                if get:
+                    self._download(exe, get)
+                    self.state.pop("get", None)
+                r = self._measure(exe, mods, expect, margin, quick) if test else {"got": [m["id"] for m in get]}
             finally:
-                shutil.rmtree(WORK, ignore_errors=True)
+                _clean()
             if done:
                 done(r)
             self.state = {"running": False, "result": r}
@@ -129,14 +189,66 @@ class ScriptTest:
         except Exception as e:  # noqa: BLE001 - shown on the page
             self.state = {"running": False, "error": str(e)}
 
+    def _download(self, exe, get):
+        """The server tool fetches the mods in its config, and what they need, before it starts a game. It is stopped
+        the moment they are there, so it never opens a server."""
+        ids = {m["id"]: m.get("version") for m in get}
+        addons = scriptcost.STORE / "addons"
+        for d in addons.glob("*_*") if addons.exists() else ():
+            if d.name[-16:] in ids and (d / scriptcost.DONE).exists():
+                shutil.rmtree(d, ignore_errors=True)            # our own copy of another version
+        have = {i: c for i, c in scriptcost.local_mods().items() if i not in ids}
+        view = _view("view-get", have)
+        cfg = WORK / "get.json"
+        cfg.write_text(json.dumps({
+            "bindAddress": "127.0.0.1", "bindPort": 2111, "publicAddress": "127.0.0.1", "publicPort": 2111,
+            "game": {"name": "download only", "password": uuid.uuid4().hex[:12], "scenarioId": MISSION, "maxPlayers": 1,
+                     "visible": False, "mods": [{"modId": i, "name": "", **({"version": v} if v else {})}
+                                                for i, v in ids.items()]}}), encoding="utf-8")
+        name = "get_" + uuid.uuid4().hex[:8]
+        log = WORK / "profile" / "logs" / name / "console.log"
+        p = subprocess.Popen([str(exe), "-config", str(cfg), "-profile", str(WORK / "profile"), "-addonDownloadDir",
+                              str(scriptcost.STORE), "-addonsDir", str(view), "-maxFPS", "10", "-noThrow", "-logsDir", name],
+                             cwd=exe.parent, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             creationflags=subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS)
+        job, before, last, moved = _Job(p), store_size(), -1, time.time()
+        names = {m["id"]: m.get("name") for m in get}
+        try:
+            while True:
+                if self._stop.wait(0.5):
+                    raise Stopped
+                gone = p.poll() is not None
+                text = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
+                if "Required addons are ready to use" in text:
+                    break
+                now = max(0, store_size() - before)
+                if now != last:
+                    last, moved = now, time.time()
+                self.state["get"] = {**self.state["get"], "done": now}
+                if started := re.findall(r"Addon Download started ([0-9A-F]{16}) - (.*)", text):
+                    self.state["text"] = f"Downloading {names.get(started[-1][0]) or started[-1][1].strip()}"
+                if gone or time.time() - moved > STALL:
+                    errs = re.findall(r"BACKEND +\(E\): (.+)", text)
+                    raise RuntimeError("The mods could not be downloaded from the Workshop. "
+                                       + (errs[-1].strip()[:200] if errs else "Try again in a moment."))
+                if shutil.disk_usage(scriptcost.STORE).free < SPARE / 2:
+                    raise RuntimeError("Stopped the download: the disk is almost full.")
+        finally:
+            job.close()
+            p.wait(10)
+        for d in addons.glob("*_*"):
+            if any(d.glob("*.gproj")):
+                (d / scriptcost.DONE).touch()
+
     def _measure(self, exe, mods, expect, margin, quick) -> dict:
-        have = scriptcost.local_mods()
+        have = scriptcost.local_mods({m["id"]: m.get("version") for m in mods})
+        self._dir = _view("view-test", have)
         missing = [m for m in mods if m["id"] not in have]
         other = [dict(m, here=have[m["id"]][1]) for m in mods
                  if m["id"] in have and m.get("version") and have[m["id"]][1] != m["version"]]
         ids = [m["id"] for m in mods if m["id"] in have]
         if not ids:
-            raise RuntimeError("None of these mods are on this PC yet. Join the server once, so the game downloads them.")
+            raise RuntimeError("None of these mods are on this PC yet. Let Panelito download them first.")
         out = {"missing": missing, "other": other, "quick": bool(quick),
                "mods": [{"id": i, "version": have[i][1]} for i in ids]}
         if quick:
@@ -187,7 +299,7 @@ class ScriptTest:
         name = "run_" + uuid.uuid4().hex[:8]
         log = WORK / "profile" / "logs" / name / "console.log"
         cmd = [str(exe), "-server", MISSION, "-profile", str(WORK / "profile"), "-addonsDir",
-               f"{scriptcost.local_addons()},{WORK / 'addons'}", "-addons", ",".join([*ids, PROBE]), "-bindIP", "127.0.0.1",
+               f"{self._dir},{WORK / 'addons'}", "-addons", ",".join([*ids, PROBE]), "-bindIP", "127.0.0.1",
                "-bindPort", "2111", "-maxFPS", "10", "-noThrow", "-logsDir", name]
         p = subprocess.Popen(cmd, cwd=exe.parent, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                              creationflags=subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS)
