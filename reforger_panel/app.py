@@ -39,7 +39,7 @@ def _err(msg, **data):
     return {"ok": False, "error": str(msg), **data}
 
 
-QUIET = {"script_budget", "script_need", "script_crash", "live_map", "map_files", "keep_draft", "take_draft", "activity_qpanel", "win", "host_stats", "ui_prefs", "quick_status", "renew_lock", "console_tail", "locks", "dashboard", "players", "presence", "player_history",
+QUIET = {"script_budget", "script_tests", "script_need", "script_crash", "live_map", "map_files", "keep_draft", "take_draft", "activity_qpanel", "win", "host_stats", "ui_prefs", "quick_status", "renew_lock", "console_tail", "locks", "dashboard", "players", "presence", "player_history",
          "qpanel_status", "activity", "mods_state", "config_form", "saved_lists", "list_dir", "bans", "recent_sessions", "owner_overview"}
 
 
@@ -613,6 +613,12 @@ class Api:
         return _ok(**self._budget.state(clean, bool(fresh)), tests=self._budget.tests(bool(fresh)))
 
     @action
+    def script_tests(self):
+        """Only the team's test results, for the marker on the tab."""
+        self._need_sftp()
+        return _ok(tests=self._budget.tests())
+
+    @action
     def script_test(self, mods, expect=0, margin=400, quick=False, get=False, share=True):
         """Start this list on this PC (never on the server) to see if it fits. The page then asks script_budget."""
         self._need_sftp()
@@ -622,7 +628,8 @@ class Api:
     @action
     def script_need(self, mods):
         """What testing this list would download to this PC first."""
-        return _ok(**self._budget.need(_budget_mods(mods)))
+        n = self._budget.need(_budget_mods(mods), fresh=True)
+        return _ok(mods=n["mods"], size=n["size"], latest=n["latest"])
 
     @action
     def script_get(self, mods):
@@ -1308,7 +1315,7 @@ def _budget_mods(mods) -> list[dict]:
     for m in mods or []:
         i = str(m.get("id", "")).upper()
         if re.fullmatch(r"[0-9A-F]{16}", i):
-            out[i] = {"id": i, "name": str(m.get("name", ""))[:100], "version": str(m.get("version") or "")[:40]}
+            out[i] = {"id": i, "name": str(m.get("name", ""))[:100], "version": str(m.get("version") or "")[:40], "pin": bool(m.get("pin"))}
     return list(out.values())
 
 

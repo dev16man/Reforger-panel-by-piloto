@@ -151,7 +151,7 @@ class Budget:
 
     # ------------------------------------------------------------ the exact test
     def tests(self, fresh=False) -> dict:
-        """{"last": newest test, "fit": newest one that measured the room} of the whole team."""
+        """{"last": newest test, "fit": newest one that measured the room, "quick": newest passed quick check} of the team."""
         if fresh or time.time() - self._tests[0] > 30:
             try:
                 doc = self._files.read_json_strict(RESULT)
@@ -172,20 +172,31 @@ class Budget:
         scripttest.clear_store()
         self._size = (0.0, 0)
 
-    def need(self, mods) -> dict:
-        """What would have to be downloaded to test this list, with the mods those need."""
-        have = scriptcost.local_mods()
-        get = scripttest.needed(mods)
-        info = workshop.many([m["id"] for m in get]) if get else {}
-        size, seen = 0, {m["id"] for m in get}
+    @staticmethod
+    def _full(mods, fresh=False) -> tuple[list[dict], dict]:
+        """The list as the server would load it at a restart: pinned versions stay, everything else is the newest one,
+        and mods that are needed but not in the list come along, also in their newest version."""
+        out, info, todo = {m["id"]: dict(m) for m in mods}, {}, [m["id"] for m in mods]
+        while todo:
+            info.update(workshop.many(todo, fresh))
+            for i in todo:
+                d = info[i]
+                if not out[i].get("pin") and d.get("version"):
+                    out[i]["version"] = d["version"]
+            deps = {x["id"]: x for i in todo for x in info[i].get("deps") or [] if x["id"] not in out}
+            out.update({i: {"id": i, "name": x["name"], "version": x["version"], "extra": True} for i, x in deps.items()})
+            todo = list(deps)
+        return list(out.values()), info
+
+    def need(self, mods, fresh=False) -> dict:
+        """What would have to be downloaded to test this list. latest: the version every listed mod is tested with."""
+        full, info = self._full(mods, fresh)
+        get, size = scripttest.needed(full), 0
         for m in get:
             i = info.get(m["id"]) or {}
             size += next((v["size"] for v in i.get("versions") or [] if v["version"] == m["version"] and v["size"]), 0) or i.get("size") or 0
-            for d in i.get("deps") or []:
-                if d["id"] not in seen and d["id"] not in have:
-                    seen.add(d["id"])
-                    size += d["size"]
-        return {"mods": get, "size": size, "extra": len(seen) - len(get)}
+        return {"mods": get, "size": size, "full": full,
+                "latest": {m["id"]: m["version"] for m in full if not m.get("extra") and not m.get("pin")}}
 
     def download(self, mods):
         """Only fetch these mods, so their scripts can be counted."""
@@ -196,12 +207,15 @@ class Budget:
             for m in mods:
                 self._rows.pop(m["id"], None)
         if n["mods"]:
-            self.test.start(mods, 0, 0, True, done, n["mods"], n["size"], test=False)
+            self.test.start(n["full"], 0, 0, True, done, n["mods"], n["size"], test=False)
         else:
             done(None)
 
     def run_test(self, mods, expect, margin, quick, get=False, share=True):
-        n = self.need(mods) if get else {"mods": [], "size": 0}
+        n = self.need(mods)
+        if not get:
+            n.update(mods=[], size=0)
+        listed = {m["id"] for m in mods}
 
         def done(r):
             r["tried"] = not share
@@ -210,11 +224,12 @@ class Budget:
                 self._rows.pop(m["id"], None)          # can be counted now
             row = {"at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"), "by": self._files.user,
                    "starts": r["starts"], "why": r.get("why", ""), "line": r.get("line", ""), "room": r.get("room"),
-                   "exact": not (r["missing"] or r["other"]),
-                   "mods": [{**m, "cost": (self._rows.get(m["id"]) or {}).get("cost") or 0} for m in r["mods"]]}
-            if not share or (quick and r["starts"]):
-                return                                 # trying one mod out, or it says nothing about the room
-            doc = {**self.tests(True), "last": row}
+                   "exact": not (r["missing"] or r["other"]), "skipped": len(r["missing"]) + len(r["other"]),
+                   "mods": [{**m, "cost": (self._rows.get(m["id"]) or {}).get("cost") or 0} for m in r["mods"] if m["id"] in listed]}
+            if not share:
+                return                                 # only trying one mod out
+            # a passed quick check says nothing about the room, so it is kept apart from the full tests
+            doc = {**self.tests(True), "quick" if quick and r["starts"] else "last": row}
             if row["room"] is not None:
                 doc["fit"] = row
             self._tests = (time.time(), doc)
@@ -222,4 +237,4 @@ class Budget:
                 self._files.write_json(RESULT, doc)
             except Exception:  # noqa: BLE001 - this person still sees the result
                 traceback.print_exc()
-        self.test.start(mods, expect, margin, quick, done, n["mods"], n["size"])
+        self.test.start(n["full"], expect, margin, quick, done, n["mods"], n["size"])
