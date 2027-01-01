@@ -1306,8 +1306,8 @@ FEATURES = f"{settings.PANEL_DIR}/features.json"           # team-wide on/off fo
 FEATURE_KEYS = {"everdead_saves": "Everdead save checks"}
 EVERDEAD, FIX_MOD, INFECTION = "C74E92A1D8B3056F", "A03B36DDDB30C93D", "7B763100BAFA1F9A"
 EVERDEAD_SCENARIO = "9A5C83F1E4D20002"
-TESTED = {EVERDEAD: "0.2.9", FIX_MOD: "1.0.8", INFECTION: "1.4.9"}   # versions the save fix was tested with
-TESTED_TOO = {FIX_MOD: {"1.0.5", "1.0.6", "1.0.7"}}   # older ones that were tested as well
+TESTED = {EVERDEAD: "0.2.9", FIX_MOD: "1.0.9", INFECTION: "1.4.9"}   # versions the save fix was tested with
+TESTED_TOO = {FIX_MOD: {"1.0.5", "1.0.6", "1.0.7", "1.0.8"}}   # older ones that were tested as well
 TESTED_GAME = "1.9.0.42"
 MAP_ACTIONS = {"map-teleport", "map-heal", "map-repair", "map-delete"}   # logged up to 0.4.45, no longer shown
 def _budget_mods(mods) -> list[dict]:
