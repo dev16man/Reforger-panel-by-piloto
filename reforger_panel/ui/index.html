@@ -167,6 +167,6 @@ button.ftab{padding-right:14px}.ftab .lk{color:var(--warn)}
 <div id="toasts" aria-live="polite"></div>
 <div id="tip" role="tooltip" hidden></div>
 <script>document.write('<script src="demo.js?v='+(location.search.match(/[?&]v=(\w+)/)||['',Date.now()])[1]+'"><\/script><script src="app.js?v='+(location.search.match(/[?&]v=(\w+)/)||['',Date.now()])[1]+'"><\/script>')</script>
-<script>/* Live map */{window.MAPGO=location.hash==='#map';const v=(location.search.match(/[?&]v=(\w+)/)||['',Date.now()])[1];document.write('<link rel="stylesheet" href="map.css?v='+v+'"><script src="map-gl.js?v='+v+'"><\/script><script src="map.js?v='+v+'"><\/script>')}</script>
+<script>/* Live map */{window.MAPGO=location.hash==='#map';window.MUSICGO=location.hash==='#music';const v=(location.search.match(/[?&]v=(\w+)/)||['',Date.now()])[1];document.write('<link rel="stylesheet" href="map.css?v='+v+'"><script src="map-gl.js?v='+v+'"><\/script><script src="map.js?v='+v+'"><\/script><link rel="stylesheet" href="music.css?v='+v+'"><script src="music.js?v='+v+'"><\/script>')}</script>
 </body>
 </html>
