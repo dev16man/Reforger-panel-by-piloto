@@ -15,7 +15,7 @@ import traceback
 import asyncssh
 import webview
 
-from . import __version__, budget, mapfiles, net, settings, update, workshop
+from . import __version__, budget, mapfiles, music, net, settings, update, workshop, youtube
 from .tracker import Tracker
 from .files import Conflict, FileChanged, Files, json_changes, scenario_guid, text_changes
 from .qpanel import PERMISSIONS, NeedsPerson, QPanel, SubUsers
@@ -39,7 +39,7 @@ def _err(msg, **data):
     return {"ok": False, "error": str(msg), **data}
 
 
-QUIET = {"script_budget", "script_tests", "script_need", "script_crash", "live_map", "map_files", "keep_draft", "take_draft", "activity_qpanel", "win", "host_stats", "ui_prefs", "quick_status", "renew_lock", "console_tail", "locks", "dashboard", "players", "presence", "player_history",
+QUIET = {"music_list", "music_radios", "music_jobs", "music_yt_state", "music_piece", "music_room", "music_listen", "script_budget", "script_tests", "script_need", "script_crash", "live_map", "map_files", "keep_draft", "take_draft", "activity_qpanel", "win", "host_stats", "ui_prefs", "quick_status", "renew_lock", "console_tail", "locks", "dashboard", "players", "presence", "player_history",
          "qpanel_status", "activity", "mods_state", "config_form", "saved_lists", "list_dir", "bans", "recent_sessions", "owner_overview"}
 
 
@@ -74,7 +74,7 @@ def action(fn):
         except Exception as e:  # noqa: BLE001 - show anything else, keep the app running
             traceback.print_exc()
             print(f"[{fn.__name__}] FAILED: {type(e).__name__}: {e}", flush=True)
-            return _err(f"{type(e).__name__}: {e}")
+            return _err(e if type(e) is RuntimeError and str(e) else f"{type(e).__name__}: {e}")   # RuntimeError: our own text
     return wrapper
 
 
@@ -83,6 +83,7 @@ class Api:
 
     def __init__(self):
         self._qp = QPanel()
+        self._yt = youtube.Finder()
         self._files = Files()
         self._subs = SubUsers(self._qp)
         self._role = ""
@@ -91,6 +92,7 @@ class Api:
         self._map_asked = 0.0                        # when the live map mod was last told that someone is looking
         self._maps = mapfiles.MapFiles(self._files, UI.parent / "map-data")
         self._budget = budget.Budget(self._files)
+        self._music = music.Music(self._files)
         self._filling = False                        # working out when each mod was added
         self._draft, self._crashed = None, False     # the page's unsaved work, in memory only
 
@@ -964,6 +966,109 @@ class Api:
                 return _err(f"{p.name} is over 200 MB.")
             done.append(self._files.upload(folder, p.name, p.read_bytes()))
         return _ok(paths=done)
+
+    # ------------------------------------------------------------------ music for the radio mod
+    @action
+    def music_list(self):
+        self._need_sftp()
+        mods = (self._files.server_config().get("game") or {}).get("mods") or []
+        return _ok(mod=any(str(m.get("modId", "")).upper() == music.MOD for m in mods), **self._music.overview())
+
+    @action
+    def music_radios(self):
+        self._need_sftp()
+        return _ok(**self._music.radios())
+
+    @action
+    def music_radio_do(self, kind, target, what, value, text=""):
+        """Changes a radio, a player's limits or a setting in the running game, through the radio mod."""
+        self._need_sftp()
+        self._music.radio_do(str(kind), target, what, value, text)
+        return _ok()
+
+    @action
+    def music_new(self, name):
+        self._need_sftp()
+        return _ok(name=self._music.new_channel(name))
+
+    @action
+    def music_rename(self, channel, song, name):
+        self._need_sftp()
+        return _ok(name=self._music.rename(str(channel), str(song or ""), name))
+
+    @action
+    def music_delete(self, channel, song=""):
+        self._need_sftp()
+        self._music.delete(str(channel), str(song or ""))
+        return _ok()
+
+    @action
+    def music_order(self, channel, songs):
+        self._need_sftp()
+        self._music.set_order(str(channel), [str(s) for s in songs])
+        return _ok()
+
+    @action
+    def music_off(self, channel, songs, off):
+        """Switches songs off (the radio can't play them) or on again."""
+        self._need_sftp()
+        self._music.set_off(str(channel), [str(s) for s in songs], bool(off))
+        return _ok()
+
+    @action
+    def music_move(self, channel, songs, to):
+        self._need_sftp()
+        return _ok(**self._music.move(str(channel), [str(s) for s in songs], str(to)))
+
+    @action
+    def music_listen(self, channel, song, second):
+        self._need_sftp()
+        return _ok(**self._music.listen(str(channel), str(song), second))
+
+    @action
+    def music_room(self, minutes):
+        """Is there memory to convert a song this long? The browser part holds all of it at once."""
+        need, free = music.memory(float(minutes)), music.free_memory()
+        return _ok(fits=need < free, need=need, free=free)
+
+    @action
+    def music_begin(self, channel, title, channels, rate):
+        """The page converts a song and sends it with music_piece; music_finish starts the upload."""
+        self._need_sftp()
+        return _ok(id=self._music.begin(str(channel), title, channels, rate))
+
+    @action
+    def music_piece(self, number, data):
+        self._music.piece(number, data)
+        return _ok()
+
+    @action
+    def music_finish(self, number):
+        self._music.finish(number)
+        return _ok()
+
+    @action
+    def music_cancel(self, number):
+        return _ok(stopped=self._music.cancel(number))
+
+    @action
+    def music_jobs(self):
+        return _ok(rows=self._music.jobs())
+
+    @action
+    def music_forget(self):
+        self._music.forget()
+        return _ok()
+
+    @action
+    def music_yt_find(self, words):
+        """Opens YouTube's search in its own window."""
+        self._yt.open(words)
+        return _ok()
+
+    @action
+    def music_yt_state(self):
+        return _ok(**self._yt.state())
 
     @action
     def open_workshop(self, mod_id):
